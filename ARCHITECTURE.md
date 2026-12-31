@@ -287,7 +287,7 @@ API `apps/api/src/pages`, client `apps/web/src/lib/pages`, importer `apps/web/sr
 - **Rotation and backup.** Vault-key rotation re-wraps page keys (batch kind
   `pages`); `finish` refuses while any page is left. The encrypted export includes
   pages; restore re-wraps their keys (and re-encrypts for a fresh id when restoring
-  into another account). Files are not in backups yet.
+  into another account). Files are in the weekly cloud backup (a zip), not in the JSON download.
 - **Files.** `PUT /pages/:id/files/:fileId` takes raw ciphertext
   (`application/octet-stream`, 25 MiB plus header; nginx allows 26 MB on that route
   only) with the encrypted `{name, type}` in `X-Minions-File-Meta`. Stored in

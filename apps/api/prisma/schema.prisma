@@ -77,8 +77,57 @@ model User {
   createdItems        VaultItem[]                    @relation("ItemCreator")
   sharesGiven         ItemShare[]                    @relation("ShareOwner")
   sharesReceived      ItemShare[]                    @relation("ShareRecipient")
+  cloudBackup         CloudBackup?
+  backupBucket        BackupBucket?
+  siteIcons           SiteIcon[]
 
   @@map("users")
+}
+
+/// The state of an account's weekly backup: to its own bucket, else the one in BACKUP_R2_*. The backups are only there.
+model CloudBackup {
+  userId        String    @id @db.Uuid
+  lastAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  /// Object key and size of the newest backup.
+  lastKey       String?
+  lastSize      BigInt?
+  /// Why the newest attempt failed, in words for the owner. Null after a success.
+  lastError     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("cloud_backups")
+}
+
+/// The Cloudflare R2 bucket an account connected for its own backups.
+model BackupBucket {
+  userId      String   @id @db.Uuid
+  endpoint    String
+  bucket      String
+  accessKeyId String
+  /// Encrypted with SERVER_ENCRYPTION_KEY: the server needs it while nobody is signed in.
+  secretEnc   String
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("backup_buckets")
+}
+
+/// Website icons for an account's vault, fetched from the sites themselves.
+model SiteIcon {
+  userId    String   @db.Uuid
+  domain    String
+  /// Both null: the site had no icon to give.
+  mime      String?
+  data      Bytes?
+  fetchedAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, domain])
+  @@map("site_icons")
 }
 
 /// Single-use email verification links. Only the SHA-256 of the token is stored.

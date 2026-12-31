@@ -25,6 +25,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ItemEditorDialog } from "@/components/vault/item-editor";
 import { MoveDialog, OrganizeDnd } from "@/components/vault/organize";
+import { QuickEditDialog } from "@/components/vault/quick-edit";
 import { useAutoLock } from "@/lib/auto-lock";
 import { restoreDesktopSession } from "@/lib/desktop";
 import { useSession } from "@/lib/session";
@@ -88,6 +89,7 @@ function AppShell() {
           </SidebarInset>
         </OrganizeDnd>
         <MoveDialog />
+        <QuickEditDialog />
         <MovePageDialog />
         <CommandPalette />
         <QuickCaptureDialog />

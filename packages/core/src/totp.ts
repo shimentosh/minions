@@ -136,3 +136,18 @@ export function totpUri(secret: string, account: string, issuer = "Minions"): st
   });
   return `otpauth://totp/${label}?${params.toString()}`;
 }
+
+/** A TOTP secret as the otpauth:// address every authenticator app reads. */
+export function totpConfigUri(config: TotpConfig, issuer: string, account: string): string {
+  // A colon separates the two in the label, so neither part may hold one.
+  const part = (s: string) => encodeURIComponent(s.replace(/:/g, " ").trim());
+  const params = [
+    `secret=${config.secret.replace(/=+$/, "")}`,
+    ...(issuer ? [`issuer=${encodeURIComponent(issuer.trim())}`] : []),
+    `algorithm=${config.algorithm}`,
+    `digits=${config.digits}`,
+    `period=${config.period}`,
+  ];
+  const label = issuer ? `${part(issuer)}:${part(account || issuer)}` : part(account);
+  return `otpauth://totp/${label}?${params.join("&")}`;
+}

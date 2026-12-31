@@ -673,6 +673,34 @@ export class ItemsService {
     return out;
   }
 
+  /**
+   * Items used at two or more different times in the last 7 days, most used
+   * first. Opening, revealing and copying within ten minutes is one use.
+   */
+  async regular(auth: AuthContext, now = new Date()): Promise<VaultItemSummary[]> {
+    const since = new Date(now.getTime() - 7 * 86_400_000);
+    const used = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT a."itemId" AS id
+      FROM activity_logs a
+      JOIN vault_items i ON i.id = a."itemId"
+      WHERE a."userId" = ${auth.userId}::uuid
+        AND a."createdAt" > ${since}
+        AND a.action IN ('item.viewed', 'item.revealed', 'item.copied', 'item.autofilled', 'item.totp_generated')
+        AND i."vaultId" = ${auth.vaultId}::uuid
+        AND i."deletedAt" IS NULL AND i."archivedAt" IS NULL
+      GROUP BY a."itemId"
+      HAVING count(DISTINCT floor(extract(epoch FROM a."createdAt") / 600)) >= 2
+      ORDER BY count(DISTINCT floor(extract(epoch FROM a."createdAt") / 600)) DESC,
+        max(a."createdAt") DESC
+      LIMIT 8`;
+    const items = await this.prisma.vaultItem.findMany({
+      where: { id: { in: used.map((u) => u.id) }, vaultId: auth.vaultId },
+      include: SUMMARY_INCLUDE,
+    });
+    const byId = new Map(items.map((i) => [i.id, i]));
+    return used.flatMap(({ id }) => byId.get(id) ?? []).map((i) => toSummary(i));
+  }
+
   async totpItems(auth: AuthContext) {
     const rows = await this.prisma.vaultItemField.findMany({
       where: { key: "totp", item: { vaultId: auth.vaultId, deletedAt: null } },
@@ -700,6 +728,8 @@ export class ItemsService {
       name: r.item.name,
       type: r.item.type,
       subtitle: r.item.username ?? r.item.provider ?? r.item.host,
+      host: r.item.host,
+      provider: r.item.provider,
       favorite: r.item.favorite,
       protectedItemKey: r.item.protectedItemKey,
       field: { key: "totp", value: r.value, sensitive: r.sensitive },

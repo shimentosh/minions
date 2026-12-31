@@ -1,13 +1,15 @@
-import { CATEGORY_LABELS, type ItemCategory } from "@minions/core";
+import { CATEGORY_LABELS, groupByPlatform, type ItemCategory } from "@minions/core";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Eye,
   EyeOff,
   KeyRound,
+  LayoutGrid,
   Plus,
   Rows3,
   SearchIcon,
   Table as TableIcon,
+  Timer,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +29,8 @@ import { ItemDetail } from "@/components/vault/item-detail";
 import { ItemRow } from "@/components/vault/item-row";
 import { ItemTable } from "@/components/vault/item-table";
 import { BulkBar } from "@/components/vault/organize";
+import { QuickAccess } from "@/components/vault/quick-access";
+import { TotpPanel, useTotpPanel } from "@/components/vault/totp-panel";
 import { useShowArchived } from "@/lib/archive";
 import { cn } from "@/lib/cn";
 import { timeAgo } from "@/lib/format";
@@ -50,16 +54,19 @@ export interface VaultSearch {
 
 const VIEW_KEY = "minions-vault-view";
 
-/** Table or list, remembered on this device. Table is the default. */
+type VaultView = "platforms" | "table" | "list";
+
+/** By platform, every item in a table, or a list. Remembered on this device. */
 function useVaultView() {
-  const [view, setView] = useState<"table" | "list">(() => {
+  const [view, setView] = useState<VaultView>(() => {
     try {
-      return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "table";
+      const saved = localStorage.getItem(VIEW_KEY);
+      return saved === "list" || saved === "table" ? saved : "platforms";
     } catch {
-      return "table";
+      return "platforms";
     }
   });
-  const set = (v: "table" | "list") => {
+  const set = (v: VaultView) => {
     setView(v);
     try {
       localStorage.setItem(VIEW_KEY, v);
@@ -93,6 +100,8 @@ export function VaultPage() {
     return () => window.clearTimeout(t);
   }, [q, search.q, navigate]);
 
+  const codes = useTotpPanel();
+
   const showArchived = useShowArchived((s) => s.show);
   const setShowArchived = useShowArchived((s) => s.setShow);
   const filters: ItemFilters = {
@@ -106,8 +115,33 @@ export function VaultPage() {
     archived: search.archived ? "only" : showArchived ? "include" : undefined,
     sort: search.sort,
   };
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useItems(filters);
+  const byPlatform = view === "platforms";
+  const { data, isLoading, isError, fetchNextPage, hasNextPage, isFetchingNextPage } = useItems(
+    filters,
+    byPlatform ? 200 : undefined,
+  );
   const items = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
+  // A platform's accounts can be anywhere in the list, so grouping needs all of it.
+  useEffect(() => {
+    if (byPlatform && hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+  }, [byPlatform, hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
+  const groups = useMemo(() => {
+    if (!byPlatform) return undefined;
+    const all = groupByPlatform(items);
+    if (search.sort !== "name") return all;
+    return all.sort((a, b) =>
+      a.platform && b.platform
+        ? a.platform.name.localeCompare(b.platform.name)
+        : Number(!a.platform) - Number(!b.platform),
+    );
+  }, [byPlatform, items, search.sort]);
+  // Front page only: a search or a filter already says what is wanted.
+  const front =
+    !!groups &&
+    !Object.entries(search).some(([k, v]) => v !== undefined && k !== "item" && k !== "sort");
+  const [picked, setPicked] = useState<string | null>(null);
+  const onlyGroup = front ? groups.find((g) => g.platform?.key === picked) : undefined;
+  const platformCount = groups?.filter((g) => g.platform).length ?? 0;
   const total = data?.pages[0]?.total;
   const hiddenArchived = data?.pages[0]?.hiddenArchived ?? 0;
   const selection = useSelection();
@@ -195,6 +229,7 @@ export function VaultPage() {
 
   const count = (
     <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs">
+      {platformCount > 0 && `${platformCount} platform${platformCount === 1 ? "" : "s"} · `}
       {total !== undefined ? `${total} item${total === 1 ? "" : "s"}` : " "}
       {!search.trash && !search.archived && (hiddenArchived > 0 || showArchived) && (
         <button
@@ -274,6 +309,7 @@ export function VaultPage() {
     <div className="flex shrink-0 items-center rounded-lg border border-border p-0.5">
       {(
         [
+          ["platforms", LayoutGrid, "Group by platform"],
           ["table", TableIcon, "Table view"],
           ["list", Rows3, "List view"],
         ] as const
@@ -294,6 +330,29 @@ export function VaultPage() {
         </button>
       ))}
     </div>
+  );
+
+  const codesToggle = (
+    <button
+      type="button"
+      aria-label="2FA codes"
+      title={codes.open ? "Hide 2FA codes" : "Show 2FA codes"}
+      aria-pressed={codes.open}
+      onClick={() => {
+        // The panel and an item's details share the right side.
+        if (search.item) select(undefined);
+        codes.setOpen(search.item ? true : !codes.open);
+      }}
+      className={cn(
+        "hidden size-7 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground lg:flex",
+        codes.open && !search.item && "bg-accent text-foreground",
+      )}
+    >
+      <Timer className="size-3.5" />
+    </button>
+  );
+  const codesPanel = codes.open && !search.item && !search.trash && (
+    <TotpPanel onOpenItem={select} onClose={() => codes.setOpen(false)} />
   );
 
   const loading = isLoading && (
@@ -358,7 +417,7 @@ export function VaultPage() {
   const crumbs =
     search.projectId || search.collectionId || search.tag ? [{ label: "Vault", to: "/vault" }] : [];
 
-  if (view === "table")
+  if (view !== "list")
     return (
       <Page title={title} crumbs={crumbs} fill>
         <div
@@ -372,26 +431,38 @@ export function VaultPage() {
             {groupFilters}
             {sortSelect}
             {viewToggle}
+            {codesToggle}
             {count}
           </div>
           <div ref={listRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto">
             {loading}
             {empty}
+            {front && items.length > 0 && (
+              <QuickAccess
+                groups={groups}
+                only={onlyGroup?.platform?.key ?? null}
+                onOnly={setPicked}
+                onOpen={select}
+              />
+            )}
             {items.length > 0 && (
               <ItemTable
-                items={items}
+                items={onlyGroup?.items ?? items}
+                groups={onlyGroup ? [onlyGroup] : groups}
+                expandAll={!!search.q}
                 activeId={search.item}
                 onOpen={select}
                 sort={search.sort ?? "updated"}
                 onSort={setSort}
                 trash={search.trash}
-                compact={!!search.item}
+                compact={!!search.item || !!codesPanel}
               />
             )}
             {tail}
           </div>
           <BulkBar items={items} trash={search.trash} />
         </div>
+        {codesPanel}
         {search.item && (
           <aside className="flex w-full min-w-0 flex-col border-border border-l md:w-[28rem] md:shrink-0 xl:w-[32rem]">
             <div className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3">
@@ -425,6 +496,7 @@ export function VaultPage() {
           <div className="flex items-center gap-2">
             {searchBox}
             {viewToggle}
+            {codesToggle}
           </div>
           <div className="flex items-center gap-1.5 [&>*]:flex-1">{groupFilters}</div>
           {filterChip && <div className="flex items-center gap-1.5">{filterChip}</div>}
@@ -468,6 +540,7 @@ export function VaultPage() {
           </div>
         )}
       </div>
+      {codesPanel}
     </Page>
   );
 }

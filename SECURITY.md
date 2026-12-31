@@ -47,6 +47,9 @@ the security review gate are in [THREAT_MODEL.md](THREAT_MODEL.md).
 | Secrets in imported pages become vault items | Detected on the device, removed from page text, created as encrypted items, a chip left in place; one item per secret and account however often it is written | `credentials.test.ts`, `convert.test.ts`, `importer.test.ts` "makes one archived, tagged item per credential…", `tests/e2e/pages.mjs` |
 | The import preview shows no secrets | Each credential is listed by name, type, site, account and which fields were found, never their values | `notion-import-page.tsx` (`CredentialRow`) |
 | Archiving leaks nothing about content | Only an `archived_at` timestamp and, on imported items, the `notion-import` tag are plaintext; the page import marker is inside the encrypted meta | `archive.test.ts`, `importer.test.ts` |
+| Weekly cloud backups stay encrypted | The zip in the bucket holds the same ciphertext and wrapped keys as the export, plus encrypted page files; the upload is checked by SHA-256 and size; readable metadata is as in the database | `cloud-backup.test.ts` |
+| A connected bucket's key is protected | Encrypted with `SERVER_ENCRYPTION_KEY`, bound to the account, never returned by the API; only Cloudflare R2 addresses are accepted; connecting and disconnecting are logged | `cloud-backup.test.ts` "with a bucket of one's own" |
+| Website icons cannot reach the internal network | https by public name only, resolved addresses checked at connect time and on every redirect; kept per account | `site-icons.test.ts` |
 | Archived content is hidden, not lost | Lists, the page tree and search leave it out unless shown; autofill, the Security Center and backups still include it; archive and unarchive are reversible, singly and in bulk | `archive.test.ts`, `tests/e2e/pages.mjs` |
 
 ## Known limits
@@ -58,7 +61,7 @@ the security review gate are in [THREAT_MODEL.md](THREAT_MODEL.md).
   Security Center possible without decrypting anything.
 - Note bodies are encrypted, so note search covers titles, tags and organisation only.
 - Pages leak their tree's shape, sibling order, page/database kind, times and sizes
-  (see THREAT_MODEL.md R12). Page files are not in backups yet, and there is no
+  (see THREAT_MODEL.md R12). Page files are in the weekly cloud backup but not in the JSON download, and there is no
   per-account storage quota for them.
 - The extension clears the clipboard 30 s after a copy from an offscreen
   document, also after the popup closes; it clears unconditionally, since

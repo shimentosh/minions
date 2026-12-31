@@ -38,7 +38,7 @@ async function account(label) {
 
 async function restore(page, nav, file, password) {
   await nav("/settings?tab=data");
-  await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(file);
+  await page.locator('input[type="file"][accept*=".zip,.json"]').setInputFiles(file);
   await page.getByPlaceholder("Master password used for this backup").fill(password);
   await page.getByRole("button", { name: "Decrypt & restore" }).click();
 }
@@ -108,7 +108,7 @@ try {
 
   await b.nav("/vault");
   await b.page.getByText("GitHub").first().click();
-  await b.page.getByRole("button", { name: "Copy Password" }).click();
+  await b.page.getByRole("button", { name: "Copy Password", exact: true }).click();
   let clip = "";
   for (let i = 0; i < 20 && clip !== "Restore-Me-123!"; i++) {
     await b.page.waitForTimeout(150);

@@ -11,6 +11,7 @@ export * from "./import/csv";
 export * from "./import/normalize";
 export * from "./item-types";
 export * from "./password";
+export * from "./platform";
 export * from "./providers";
 export * from "./share";
 export * from "./smart-fill";

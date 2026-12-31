@@ -142,6 +142,17 @@ export async function uploadPageFile(
     encryptBlob(key, bytes, pageAad.file(pageId, fileId)),
     encryptString(key, JSON.stringify(meta), pageAad.fileMeta(pageId, fileId)),
   ]);
+  await sendPageFile(pageId, fileId, blob, metaEnc);
+  return fileId;
+}
+
+/** Uploads a file that is already encrypted. The same id again is a no-op. */
+export async function sendPageFile(
+  pageId: string,
+  fileId: string,
+  blob: Uint8Array<ArrayBuffer>,
+  metaEnc: string,
+): Promise<void> {
   const res = await fetch(`${BASE}/pages/${pageId}/files/${fileId}`, {
     method: "PUT",
     headers: {
@@ -157,7 +168,6 @@ export async function uploadPageFile(
     const data = (await res.json().catch(() => null)) as { message?: string; code?: string } | null;
     throw new ApiError(res.status, data?.message ?? "Upload failed", data?.code);
   }
-  return fileId;
 }
 
 const urls = new Map<string, Promise<{ url: string; meta: PageFileMeta }>>();

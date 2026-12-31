@@ -119,6 +119,9 @@ try {
   await page.getByText("3 domains saved").waitFor({ timeout: 15_000 });
   await nav("/vault?category=infrastructure");
   await page.waitForTimeout(800);
+  // Domains sit under their registrar until it is opened.
+  const registrar = page.getByRole("button", { name: /^Namecheap/, expanded: false });
+  if (await registrar.count()) await registrar.click();
   for (const d of ["first-domain.com", "second.com", "third.io", "fourth.dev"])
     check(await page.getByText(d, { exact: true }).first().isVisible(), `domain saved: ${d}`);
 

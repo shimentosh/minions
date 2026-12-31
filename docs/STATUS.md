@@ -25,6 +25,13 @@ What is built, what is still open, and how to use team workspaces and the operat
 - **Authenticator.** Every 2FA code in one place, live, click to copy. Import QR screenshots, including Google Authenticator's *Transfer accounts* export.
 - **Passkeys.** Windows Hello, Touch ID, a phone or a security key as the second factor at sign-in (Settings → Passkeys). The vault still opens with the master password.
 - **Backup restore.** Settings → Backup → Restore: decrypts the backup on the device with its master password and re-encrypts it into the current vault; anything already present is skipped.
+- **Quick actions.** On a row in the vault: copy the password, change only the password, or add 2FA (key or QR screenshot) without the full editor.
+- **Used regularly, popular platforms.** Above the vault: what was used at two or more different times in the last 7 days, and the big platforms that are in the vault, one click away.
+- **Website icons.** Fetched by the server from each site itself and kept in the database; no icon service is involved. `SITE_ICONS=off` turns them off.
+- **Your own backup bucket.** Settings > Backup connects a Cloudflare R2 bucket, tests it, and shows when backups run and what is stored.
+- **2FA in and out.** Codes show beside the vault. Export all as a text file of otpauth links or as Google Authenticator QR codes, after the master password; the export is made on the device, is not encrypted, and is logged. Import reads both and skips what is already there. Each code has a delete button that asks first; a login keeps everything but the code, and Undo brings it back.
+- **Weekly cloud backups.** To Cloudflare R2, page files included, restored on any Minions server: [BACKUPS.md](BACKUPS.md).
+- **Grouped by platform.** The vault shows one row per platform, with its accounts inside.
 - **Scale.** Security Center results are precomputed per vault and refreshed in the background after changes. Measured at 100,000 items: ~370 ms per read, ~4 s for the very first build, search and lists under 250 ms (`node tests/bench/scale.mjs`).
 - **Shared rate limits.** With `REDIS_URL` set (`docker compose up -d redis`), limits hold across several API instances.
 - **Desktop sign-in remembered.** The desktop app keeps its session token in the OS credential store; after a restart the vault is locked until the master password is entered.

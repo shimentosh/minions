@@ -719,3 +719,47 @@ export interface SharedItemDetail extends VaultItemDetail {
   /** The item key sealed to the caller (sealContext.itemKey). */
   sealedItemKey: string;
 }
+
+/** Website icons as data: URLs, by domain (POST /site-icons). */
+export interface SiteIcons {
+  icons: Record<string, string>;
+  /** Being fetched now; ask again shortly. */
+  pending: string[];
+}
+
+/** Connects the caller's own R2 bucket (PUT /vault/cloud-backup/bucket). */
+export interface ConnectBackupBucketRequest {
+  /** The S3 API address Cloudflare shows, or just the account ID. */
+  endpoint: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+/** Weekly backups to the account's own bucket, else the server's (GET /vault/cloud-backup). */
+export interface CloudBackupStatus {
+  /** There is a bucket to write to. */
+  configured: boolean;
+  /** The bucket the caller connected. Null: the server's, or none. The secret key never comes back. */
+  own: { endpoint: string; bucket: string; accessKeyId: string } | null;
+  /** Runs by itself every week. */
+  automatic: boolean;
+  /** When the next one is due. Null: when there is none to wait for, or it is due now. */
+  nextAt: string | null;
+  /** How many are kept; older ones are deleted. */
+  keep: number;
+  running: boolean;
+  lastSuccessAt: string | null;
+  lastSize: number | null;
+  /** Where the newest one is in the bucket. */
+  lastKey: string | null;
+  /** Why the newest attempt failed; null when it did not. */
+  lastError: string | null;
+}
+
+/** A backup in the bucket (GET /vault/cloud-backup/files), newest first. */
+export interface CloudBackupFile {
+  key: string;
+  size: number;
+  createdAt: string;
+}

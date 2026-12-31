@@ -47,6 +47,8 @@ and organizes it the way you work: by project, by collection and by tag.
   licenses, recovery codes, 2FA secrets and secure notes.
 - **Paste anything:** paste a site, email and password, `label: value` lines, a `.env`, card
   details or a 2FA QR screenshot, and the right fields are filled in on your device.
+- **Grouped by platform:** every Instagram account under one Instagram row, and Gmail, YouTube and
+  Google Cloud under Google. Open a platform to see its accounts, or add another from its row.
 - **Table and list views** with sorting, plus filters by project, collection, tag and type.
 - **Organize fast:** tick items and move them to a project or collection, tag them, star
   them or trash them in bulk, or drag them onto a project in the sidebar. Every move can be undone.
@@ -74,7 +76,8 @@ and organizes it the way you work: by project, by collection and by tag.
 - **End-to-end encryption** with Argon2id and AES-256-GCM ([details below](#how-the-encryption-works)).
 - **Security Center:** weak, reused, old and expired passwords, accounts without 2FA,
   duplicates, with an explainable health score.
-- **Built-in authenticator:** live TOTP codes, QR import (including Google Authenticator's export).
+- **Built-in authenticator:** live TOTP codes beside the vault, QR and text file import (including
+  Google Authenticator's export), and an export of all of them for another app.
 - **Account protection:** two-factor sign-in (TOTP and recovery codes), passkeys (Windows
   Hello, Touch ID, phone or security key), auto-lock, device and session management,
   "lock all devices", and a full activity log.
@@ -95,7 +98,8 @@ and organizes it the way you work: by project, by collection and by tag.
 - **Desktop app** (Tauri 2) with a Windows installer.
 - **Import** from Bitwarden (CSV/JSON), Chrome, Edge, Firefox, Notion (a whole workspace
   export, or a CSV) and generic CSV/JSON, with a preview and duplicate detection.
-- **Encrypted backups** that only your master password can open, and restore.
+- **Encrypted backups** that only your master password can open, and restore. Optionally
+  [every week to Cloudflare R2](docs/BACKUPS.md), so losing the server does not lose the vault.
 - **Optional AI organizing** (DeepSeek) suggests projects, collections and tags from names
   and websites only. Secrets and financial items are never sent. Off unless you add an API key.
 

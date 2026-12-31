@@ -30,6 +30,16 @@ function isIpOrLocal(host: string): boolean {
 }
 
 /**
+ * A bare website name on the public internet: not an address, a machine on
+ * someone's own network ("nas.local", "db.acme.internal") or a made-up ending.
+ */
+export function publicSite(host: string): boolean {
+  if (normalizeHost(host) !== host || isIpOrLocal(host)) return false;
+  const { domain, isIcann, isPrivate } = parse(host, { allowPrivateDomains: true });
+  return !!domain && !!(isIcann || isPrivate);
+}
+
+/**
  * The registrable domain ("eTLD+1") from the Public Suffix List, private
  * section included: "a.b.example.co.uk" → "example.co.uk", and
  * "alice.github.io" → "alice.github.io" (each user's site is its own domain).
@@ -75,6 +85,22 @@ export function equivalentDomains(domain: string | null): string[] {
   if (!domain) return [];
   const group = EQUIVALENT_DOMAINS.find((g) => g.includes(domain));
   return group ? [domain, ...group.filter((d) => d !== domain)] : [domain];
+}
+
+/** The site when a text is nothing but a web address: "www.instagram.com", "https://x.com/me". */
+export function hostInText(text: string): string | null {
+  const value = text.trim();
+  if (/\s|@/.test(value)) return null;
+  const host = normalizeHost(value);
+  // "Node.js" looks like a host too; a real one ends in a real suffix.
+  return host && parse(host).isIcann ? host : null;
+}
+
+/** One domain that stands for the whole sign-in system: "mail.youtube.com" → "google.com". */
+export function mainDomain(host: string): string | null {
+  const domain = registrableDomain(host);
+  if (!domain) return null;
+  return EQUIVALENT_DOMAINS.find((g) => g.includes(domain))?.[0] ?? domain;
 }
 
 /** Other names a site's logins are often saved under (without a website). */

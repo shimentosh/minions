@@ -31,6 +31,7 @@ import {
 import { VaultUnlockedGuard } from "../common/guards";
 import { PrismaService } from "../common/prisma.service";
 import { SessionsService } from "../sessions/sessions.service";
+import { backupSnapshot } from "./backup-snapshot";
 
 class VaultNameDto {
   @IsString() @Length(1, 80) name!: string;
@@ -54,7 +55,7 @@ export class VaultService {
     private readonly activity: ActivityService,
   ) {}
 
-  async keys(ctx: AuthContext): Promise<VaultKeys> {
+  async keys(ctx: Pick<AuthContext, "userId" | "vaultId">): Promise<VaultKeys> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: ctx.userId } });
     const vault = await this.prisma.vault.findFirstOrThrow({
       where: { id: ctx.vaultId, userId: ctx.userId },
@@ -143,124 +144,25 @@ export class VaultService {
   }
 
   /**
-   * A complete backup that is still encrypted end to end: field values,
-   * versions and note bodies stay as envelopes, and the wrapped keys plus KDF
-   * parameters are included so the master password alone restores it.
+   * Before the web app writes every 2FA secret out in the clear: the master
+   * password again, and a line in the activity log. The secrets themselves
+   * are decrypted on the device and never come here.
    */
-  async exportEncrypted(ctx: AuthContext) {
-    const [keys, items, notes, pages, projects, collections, tags, relations] = await Promise.all([
-      this.keys(ctx),
-      this.prisma.vaultItem.findMany({
-        where: { vaultId: ctx.vaultId },
-        include: {
-          fields: { orderBy: { position: "asc" } },
-          versions: true,
-          tags: { include: { tag: true } },
-          usedBy: true,
-        },
-      }),
-      this.prisma.note.findMany({
-        where: { vaultId: ctx.vaultId },
-        include: { tags: { include: { tag: true } } },
-      }),
-      // Pages: wrapped page keys and envelopes. Files are not included yet (they can be large).
-      this.prisma.page.findMany({
-        where: { vaultId: ctx.vaultId },
-        orderBy: [{ position: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          parentId: true,
-          position: true,
-          kind: true,
-          protectedKey: true,
-          metaEnc: true,
-          contentEnc: true,
-          favorite: true,
-          archivedAt: true,
-          deletedAt: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      }),
-      this.prisma.project.findMany({ where: { vaultId: ctx.vaultId } }),
-      this.prisma.collection.findMany({ where: { vaultId: ctx.vaultId } }),
-      this.prisma.tag.findMany({ where: { vaultId: ctx.vaultId } }),
-      this.prisma.vaultItemRelation.findMany({ where: { from: { vaultId: ctx.vaultId } } }),
-    ]);
-    await this.activity.log(ctx, "vault.exported", {
-      metadata: { count: items.length, kind: "encrypted" },
+  async authorizeTotpExport(ctx: AuthContext, authKey: string) {
+    await this.auth.verifyAuthKey(ctx, authKey);
+    const count = await this.prisma.vaultItemField.count({
+      where: { key: "totp", item: { vaultId: ctx.vaultId, deletedAt: null } },
     });
-    return {
-      format: "minions-encrypted-backup",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      keys,
-      projects: projects.map(({ id, name, description, color, archivedAt }) => ({
-        id,
-        name,
-        description,
-        color,
-        archivedAt,
-      })),
-      collections: collections.map(({ id, name, description, color }) => ({
-        id,
-        name,
-        description,
-        color,
-      })),
-      tags: tags.map(({ id, name }) => ({ id, name })),
-      items: items.map((i) => ({
-        id: i.id,
-        type: i.type,
-        name: i.name,
-        description: i.description,
-        projectId: i.projectId,
-        collectionId: i.collectionId,
-        favorite: i.favorite,
-        archivedAt: i.archivedAt,
-        metadata: i.metadata,
-        tags: i.tags.map((t) => t.tag.name),
-        usedByProjectIds: i.usedBy.map((u) => u.projectId),
-        // Items shared with people: their own key, wrapped by the vault key. Fields are under it.
-        protectedItemKey: i.protectedItemKey,
-        fields: i.fields.map(({ key, label, kind, sensitive, value }) => ({
-          key,
-          label,
-          kind,
-          sensitive,
-          value,
-        })),
-        versions: i.versions.map(({ revision, fields, changedKeys, createdAt }) => ({
-          revision,
-          fields,
-          changedKeys,
-          createdAt,
-        })),
-        deletedAt: i.deletedAt,
-        createdAt: i.createdAt,
-        updatedAt: i.updatedAt,
-      })),
-      notes: notes.map((n) => ({
-        id: n.id,
-        title: n.title,
-        contentEnc: n.contentEnc,
-        projectId: n.projectId,
-        collectionId: n.collectionId,
-        pinned: n.pinned,
-        favorite: n.favorite,
-        archivedAt: n.archivedAt,
-        deletedAt: n.deletedAt,
-        tags: n.tags.map((t) => t.tag.name),
-        createdAt: n.createdAt,
-        updatedAt: n.updatedAt,
-      })),
-      pages,
-      relations: relations.map(({ fromItemId, toItemId, kind }) => ({
-        fromItemId,
-        toItemId,
-        kind,
-      })),
-    };
+    await this.activity.log(ctx, "vault.totp_exported", { metadata: { count } });
+  }
+
+  /** The encrypted backup as one JSON download (without page files). */
+  async exportEncrypted(ctx: AuthContext) {
+    const backup = await backupSnapshot(this.prisma, ctx.vaultId, await this.keys(ctx));
+    await this.activity.log(ctx, "vault.exported", {
+      metadata: { count: backup.items.length, kind: "encrypted" },
+    });
+    return backup;
   }
 }
 
@@ -352,6 +254,14 @@ export class VaultController {
       }),
     ]);
     return { itemIds: items.map((i) => i.id), noteIds: notes.map((n) => n.id) };
+  }
+
+  @UseGuards(VaultUnlockedGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("totp-export")
+  @HttpCode(204)
+  async totpExport(@Auth() auth: AuthContext, @Body() dto: AuthKeyDto) {
+    await this.vault.authorizeTotpExport(auth, dto.authKey);
   }
 
   @UseGuards(VaultUnlockedGuard)

@@ -70,6 +70,43 @@ export interface AppConfig {
     from: string;
     publicWebUrl: string;
   };
+  /**
+   * Weekly encrypted backups to an S3-compatible bucket (Cloudflare R2).
+   * `missing` names the variables still to set when only some of them are.
+   */
+  cloudBackup: { target: BackupTarget | null; missing: string[] };
+  /** Fetch website icons for the vault from the sites themselves. SITE_ICONS=off stops it. */
+  siteIcons: boolean;
+}
+
+export interface BackupTarget {
+  endpoint: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+function cloudBackupSetting(): AppConfig["cloudBackup"] {
+  const names = [
+    "BACKUP_R2_ENDPOINT",
+    "BACKUP_R2_BUCKET",
+    "BACKUP_R2_ACCESS_KEY_ID",
+    "BACKUP_R2_SECRET_ACCESS_KEY",
+  ];
+  const [endpoint, bucket, accessKeyId, secretAccessKey] = names.map(
+    (n) => process.env[n]?.trim() ?? "",
+  );
+  const missing = names.filter((n) => !process.env[n]?.trim());
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey)
+    return { target: null, missing: missing.length === names.length ? [] : missing };
+  if (!/^(https:\/\/[^/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/?$/.test(endpoint))
+    throw new Error("BACKUP_R2_ENDPOINT must be an https address without a path");
+  if (!/^[a-z0-9][a-z0-9.-]+$/.test(bucket))
+    throw new Error("BACKUP_R2_BUCKET is not a bucket name");
+  return {
+    target: { endpoint: endpoint.replace(/\/$/, ""), bucket, accessKeyId, secretAccessKey },
+    missing: [],
+  };
 }
 
 let cached: AppConfig | null = null;
@@ -146,6 +183,8 @@ export function loadConfig(): AppConfig {
         "http://localhost:5180"
       ).replace(/\/$/, ""),
     },
+    cloudBackup: cloudBackupSetting(),
+    siteIcons: process.env.SITE_ICONS?.trim().toLowerCase() !== "off",
   };
   if (env === "production") assertProductionSafe(cached);
   return cached;

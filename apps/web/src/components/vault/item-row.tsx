@@ -4,8 +4,10 @@ import {
   ArchiveRestore,
   FolderKanban,
   GripVertical,
+  KeyRound,
   Layers,
   MoreHorizontal,
+  ShieldPlus,
   Star,
   Trash2,
   Users,
@@ -16,11 +18,13 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/compone
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { ItemGlyph } from "@/lib/item-icons";
+import { mainSecret } from "@/lib/item-patch";
 import { useDeleteItem, useToggleFavorite } from "@/lib/queries";
 import { useSelection } from "@/lib/selection";
 import { toast } from "@/lib/toast";
 import { useUi } from "@/lib/ui-store";
 import { useArchiveItems, useDraggableItem, useMoveDialog } from "./organize";
+import { canAddTotp, QuickActions, useQuickEdit } from "./quick-edit";
 
 /** A small coloured label for the project or collection an item sits in. */
 export function GroupChip({
@@ -102,6 +106,8 @@ export function ItemMenu({ item }: { item: VaultItemSummary }) {
   const favorite = useToggleFavorite();
   const remove = useDeleteItem();
   const archive = useArchiveItems();
+  const quickEdit = useQuickEdit((s) => s.open);
+  const secret = mainSecret(item.type);
   return (
     <Menu>
       <MenuTrigger
@@ -113,6 +119,17 @@ export function ItemMenu({ item }: { item: VaultItemSummary }) {
         <MoreHorizontal className="size-4" />
       </MenuTrigger>
       <MenuPopup align="end" onClick={(e) => e.stopPropagation()}>
+        {secret && (
+          <MenuItem onClick={() => quickEdit(item, "password")}>
+            <KeyRound /> Change {secret.name}…
+          </MenuItem>
+        )}
+        {canAddTotp(item) && (
+          <MenuItem onClick={() => quickEdit(item, "totp")}>
+            <ShieldPlus /> Add 2FA…
+          </MenuItem>
+        )}
+        {secret && <MenuSeparator />}
         <MenuItem onClick={() => openMove("project", [item])}>
           <FolderKanban /> Move to project…
         </MenuItem>
@@ -230,6 +247,7 @@ export function ItemRow({
           {item.collection && <GroupChip name={item.collection.name} color={null} icon={Layers} />}
         </span>
       </span>
+      {!trash && <QuickActions item={item} />}
       {!trash && <ItemMenu item={item} />}
     </div>
   );

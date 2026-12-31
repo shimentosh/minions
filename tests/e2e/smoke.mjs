@@ -73,7 +73,7 @@ try {
   step("reveal + copy password");
   await page.getByRole("button", { name: "Reveal Password" }).click();
   await page.getByText("hunter2", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Copy Password" }).click();
+  await page.getByRole("button", { name: "Copy Password", exact: true }).click();
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   if (clip !== "hunter2") throw new Error(`clipboard had ${JSON.stringify(clip)}`);
   await shot("04-item-detail");

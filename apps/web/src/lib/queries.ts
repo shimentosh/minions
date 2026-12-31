@@ -35,10 +35,10 @@ export interface ItemFilters {
 
 const unlocked = () => useSession.getState().status === "unlocked";
 
-export function useItems(filters: ItemFilters) {
+export function useItems(filters: ItemFilters, limit = 60) {
   const status = useSession((s) => s.status);
   return useInfiniteQuery({
-    queryKey: ["items", filters],
+    queryKey: ["items", filters, limit],
     enabled: status === "unlocked",
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
@@ -47,7 +47,7 @@ export function useItems(filters: ItemFilters) {
         favorite: filters.favorite ? "true" : undefined,
         trash: filters.trash ? "true" : undefined,
         cursor: pageParam,
-        limit: 60,
+        limit,
       }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
@@ -60,6 +60,17 @@ export function useItem(id: string | undefined) {
     enabled: !!id && unlocked(),
     // An item shared with people has its own key: open it before anything decrypts.
     queryFn: () => loadPersonalItem(id!),
+    staleTime: 0,
+  });
+}
+
+/** What was used again and again in the last 7 days, most used first. */
+export function useRegularItems() {
+  const status = useSession((s) => s.status);
+  return useQuery({
+    queryKey: ["items", "regular"],
+    queryFn: () => get<VaultItemSummary[]>("/vault/items/regular"),
+    enabled: status === "unlocked",
     staleTime: 0,
   });
 }
@@ -177,6 +188,7 @@ export function useInvalidateVault() {
     Promise.all([
       qc.invalidateQueries({ queryKey: ["items"] }),
       qc.invalidateQueries({ queryKey: ["item"] }),
+      qc.invalidateQueries({ queryKey: ["totp-items"] }),
       qc.invalidateQueries({ queryKey: ["dashboard"] }),
       qc.invalidateQueries({ queryKey: ["security"] }),
       qc.invalidateQueries({ queryKey: ["projects"] }),

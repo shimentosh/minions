@@ -51,6 +51,12 @@ export class ItemsController {
     return this.items.totpItems(auth);
   }
 
+  /** What was used again and again in the last 7 days. */
+  @Get("regular")
+  regular(@Auth() auth: AuthContext) {
+    return this.items.regular(auth);
+  }
+
   @Get("match")
   match(@Auth() auth: AuthContext, @Query() q: MatchQuery) {
     return this.items.match(auth, q.host);

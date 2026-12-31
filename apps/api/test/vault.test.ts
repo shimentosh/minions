@@ -507,6 +507,42 @@ describe("search, filters and matching", () => {
   });
 });
 
+describe("used regularly", () => {
+  it("lists what was used at different times this week, most used first", async () => {
+    const user = await registerUser(app);
+    const other = await registerUser(app);
+    const make = async (name: string) => {
+      const item = await buildItem(user, "LOGIN", name, { password: "x-Secret-1" });
+      await user.agent.post("/vault/items").send(item).expect(201);
+      return item.id;
+    };
+    const [daily, twice, burst, old, trashed] = await Promise.all(
+      ["Daily", "Twice", "Burst", "Old", "Trashed"].map(make),
+    );
+    const base = Math.floor(Date.now() / 600_000) * 600_000;
+    const used = (itemId: string, hoursAgo: number[], userId = user.userId) =>
+      prisma.activityLog.createMany({
+        data: hoursAgo.map((h) => ({
+          userId,
+          itemId,
+          action: "item.copied",
+          createdAt: new Date(base - h * 3_600_000),
+        })),
+      });
+    await used(daily!, [2, 26, 50]);
+    await used(twice!, [3, 30]);
+    // One sitting is not a habit; neither is last month, or what someone else did.
+    await used(burst!, [5, 5, 5]);
+    await used(old!, [200, 300]);
+    await used(burst!, [40, 60], other.userId);
+    await used(trashed!, [2, 26]);
+    await user.agent.delete(`/vault/items/${trashed}`).expect(204);
+    const { body } = await user.agent.get("/vault/items/regular").expect(200);
+    expect(body.map((i: { name: string }) => i.name)).toEqual(["Daily", "Twice"]);
+    expect((await other.agent.get("/vault/items/regular").expect(200)).body).toEqual([]);
+  });
+});
+
 describe("bulk organise", () => {
   it("moves, tags and clears many items at once, and stays inside the vault", async () => {
     const a = await buildItem(user, "LOGIN", "One", { username: "one" });
@@ -574,5 +610,14 @@ describe("vault name", () => {
       .send({ name: "x".repeat(81) })
       .expect(400);
     expect((await other.agent.get("/auth/me").expect(200)).body.vaultName).toBe("Personal vault");
+  });
+
+  it("asks for the master password before a 2FA export, and logs it", async () => {
+    const user = await registerUser(app);
+    const other = await registerUser(app, undefined, "another long password");
+    await user.agent.post("/vault/totp-export").send({ authKey: other.authKey }).expect(403);
+    await user.agent.post("/vault/totp-export").send({ authKey: user.authKey }).expect(204);
+    const log = (await user.agent.get("/activity?actions=vault.totp_exported").expect(200)).body;
+    expect(log.items).toHaveLength(1);
   });
 });

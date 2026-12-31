@@ -28,6 +28,7 @@ import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { PasswordInput, StrengthBar } from "@/components/auth/auth-screens";
 import { Page, PageBody, Section } from "@/components/layout/page";
+import { CloudBackup } from "@/components/settings/cloud-backup";
 import { SimpleSelect } from "@/components/simple-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,23 +37,16 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { errorMessage, get, patch, post } from "@/lib/api";
 import {
-  type MinionsBackup,
-  parseBackup,
+  type OpenBackup,
+  openBackup,
   type RestoreSummary,
   restoreBackup,
 } from "@/lib/backup-restore";
+import { proveMasterPassword } from "@/lib/prove-password";
 import { useInvalidateVault } from "@/lib/queries";
 import { rotateVaultKey, setEmailRecovery, useSession } from "@/lib/session";
 import { type Theme, useTheme } from "@/lib/theme";
 import { toast } from "@/lib/toast";
-
-/** Derives the auth key from the master password, to prove it to the server. */
-async function proveMasterPassword(password: string): Promise<string> {
-  const { kdf } = await get<Pick<VaultKeys, "kdf">>("/vault/kdf");
-  const { authKey, stretchedKey } = await deriveMasterKeys(password, kdf);
-  wipe(stretchedKey);
-  return authKey;
-}
 
 function Row({
   label,
@@ -406,7 +400,8 @@ function PasskeysSection() {
 function RestoreBackup() {
   const fileRef = useRef<HTMLInputElement>(null);
   const invalidate = useInvalidateVault();
-  const [backup, setBackup] = useState<MinionsBackup | null>(null);
+  const [opened, setBackup] = useState<OpenBackup | null>(null);
+  const backup = opened?.backup;
   const [password, setPassword] = useState("");
   const [includeTrash, setIncludeTrash] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -415,17 +410,17 @@ function RestoreBackup() {
   async function pick(file: File) {
     setResult(null);
     try {
-      setBackup(parseBackup(await file.text()));
+      setBackup(await openBackup(file));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't read that file");
     }
   }
 
   async function run() {
-    if (!backup) return;
-    setProgress({ done: 0, total: backup.items.length + backup.notes.length });
+    if (!opened) return;
+    setProgress({ done: 0, total: opened.backup.items.length });
     try {
-      const summary = await restoreBackup(backup, password, {
+      const summary = await restoreBackup(opened, password, {
         includeTrash,
         onProgress: (done, total) => setProgress({ done, total }),
       });
@@ -447,9 +442,13 @@ function RestoreBackup() {
         <input
           ref={fileRef}
           type="file"
-          accept=".json,application/json"
+          accept=".zip,.json,application/zip,application/json"
           className="hidden"
-          onChange={(e) => e.target.files?.[0] && void pick(e.target.files[0])}
+          onChange={(e) => {
+            if (e.target.files?.[0]) void pick(e.target.files[0]);
+            // So the same file can be picked again.
+            e.target.value = "";
+          }}
         />
         <Button
           size="sm"
@@ -468,7 +467,8 @@ function RestoreBackup() {
           <p className="text-sm">
             Backup from {new Date(backup.exportedAt).toLocaleString()}:{" "}
             {backup.items.filter((i) => !i.deletedAt).length} items,{" "}
-            {backup.notes.filter((n) => !n.deletedAt).length} notes
+            {backup.notes.filter((n) => !n.deletedAt).length} notes,{" "}
+            {(backup.pages ?? []).filter((p) => !p.deletedAt).length} pages
             {backup.items.some((i) => i.deletedAt)
               ? ` (+${backup.items.filter((i) => i.deletedAt).length} in trash)`
               : ""}
@@ -509,8 +509,9 @@ function RestoreBackup() {
       {result && (
         <p className="rounded-lg bg-emerald-500/8 px-3 py-2 text-emerald-700 text-sm dark:text-emerald-400">
           Restored {result.restoredItems} items, {result.restoredNotes} notes and{" "}
-          {result.restoredPages} pages. Skipped {result.skippedItems + result.skippedNotes} already
-          in your vault
+          {result.restoredPages} pages
+          {result.restoredFiles ? ` with ${result.restoredFiles} files` : ""}. Skipped{" "}
+          {result.skippedItems + result.skippedNotes} already in your vault
           {result.failed ? `; ${result.failed} could not be restored` : ""}.
         </p>
       )}
@@ -1023,6 +1024,7 @@ export function SettingsPage() {
 
         {tab === "data" && (
           <>
+            <CloudBackup />
             <Section
               title="Backup"
               hint="Everything stays encrypted: values, history and notes. Restoring needs your master password."

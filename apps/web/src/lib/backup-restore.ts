@@ -1,8 +1,10 @@
 import {
   aad,
   DecryptionError,
+  decryptBlob,
   decryptString,
   deriveMasterKeys,
+  encryptBlob,
   encryptString,
   type FieldKind,
   type KdfParams,
@@ -13,7 +15,8 @@ import {
   wipe,
   wrapKey,
 } from "@minions/core";
-import { ApiError, get, patch, post } from "./api";
+import { ApiError, get, patch as rawPatch, post as rawPost } from "./api";
+import { sendPageFile } from "./pages/crypto";
 import { requireVaultKey, useSession } from "./session";
 import { type CustomFieldInput, encryptDraft, encryptNote } from "./vault-crypto";
 
@@ -81,7 +84,15 @@ export interface MinionsBackup {
     archivedAt?: string | null;
     deletedAt: string | null;
   }[];
+  /** Page files. Their bytes are only in the zip backups, as files/<id>. */
+  files?: { id: string; pageId: string; metaEnc: string; size: number }[];
   relations: { fromItemId: string; toItemId: string; kind: string }[];
+}
+
+export interface OpenBackup {
+  backup: MinionsBackup;
+  /** A page file's ciphertext, or null when this backup does not hold it. */
+  file(id: string): Promise<Uint8Array<ArrayBuffer> | null>;
 }
 
 export interface RestoreSummary {
@@ -90,7 +101,55 @@ export interface RestoreSummary {
   restoredNotes: number;
   skippedNotes: number;
   restoredPages: number;
+  restoredFiles: number;
   failed: number;
+}
+
+/** Opens a weekly backup (.zip) or a downloaded one (.json). Nothing is decrypted yet. */
+export async function openBackup(file: File): Promise<OpenBackup> {
+  const magic = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  if (magic[0] !== 0x50 || magic[1] !== 0x4b)
+    return { backup: parseBackup(await file.text()), file: async () => null };
+  // Read in place: a backup with many images is never loaded whole.
+  const { readExport } = await import("./notion/zip");
+  const entries = new Map((await readExport([file])).map((e) => [e.path, e]));
+  const main = entries.get("backup.json");
+  if (!main) throw new Error("This is not a Minions encrypted backup");
+  return {
+    backup: parseBackup(await main.text()),
+    file: async (id) => (await entries.get(`files/${id}`)?.bytes()) ?? null,
+  };
+}
+
+/** Waits out the server's rate limit, so a large vault restores whole. */
+async function patiently<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 429) || attempt >= 12) throw e;
+      await new Promise((done) => setTimeout(done, 10_000));
+    }
+  }
+}
+
+const post = <T>(path: string, body: unknown) => patiently(() => rawPost<T>(path, body));
+const patch = <T>(path: string, body: unknown) => patiently(() => rawPatch<T>(path, body));
+
+/** At most 100 entries and about 1.5 MB per request; the server takes 3 MB. */
+function batches<T>(all: T[]): T[][] {
+  const out: T[][] = [];
+  let size = Number.POSITIVE_INFINITY;
+  for (const x of all) {
+    const own = JSON.stringify(x).length;
+    if (size + own > 1_500_000 || out.at(-1)!.length >= 100) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1)!.push(x);
+    size += own;
+  }
+  return out;
 }
 
 export function parseBackup(text: string): MinionsBackup {
@@ -113,7 +172,7 @@ export function parseBackup(text: string): MinionsBackup {
  * is not restored.
  */
 export async function restoreBackup(
-  backup: MinionsBackup,
+  { backup, file: fileBytes }: OpenBackup,
   backupPassword: string,
   opts: { includeTrash: boolean; onProgress: (done: number, total: number) => void },
 ): Promise<RestoreSummary> {
@@ -192,7 +251,9 @@ export async function restoreBackup(
     }
 
     const pages = (backup.pages ?? []).filter((p) => opts.includeTrash || !p.deletedAt);
-    const total = items.length + notes.length + pages.length;
+    const kept = new Set(pages.map((p) => p.id));
+    const files = (backup.files ?? []).filter((f) => kept.has(f.pageId));
+    const total = items.length + notes.length + pages.length + files.length;
     let done = 0;
     const summary: RestoreSummary = {
       restoredItems: 0,
@@ -200,6 +261,7 @@ export async function restoreBackup(
       restoredNotes: 0,
       skippedNotes: 0,
       restoredPages: 0,
+      restoredFiles: 0,
       failed: 0,
     };
     const idMap = new Map<string, string>();
@@ -265,8 +327,8 @@ export async function restoreBackup(
       return true;
     });
     done += summary.skippedItems;
-    for (let i = 0; i < todo.length; i += 100) {
-      const slice = todo.slice(i, i + 100);
+    let i = 0;
+    for (const slice of batches(todo)) {
       const entries = [];
       for (const [n, item] of slice.entries()) {
         try {
@@ -292,6 +354,7 @@ export async function restoreBackup(
         });
         if (retry.imported) idMap.set(item.id, fresh);
       }
+      i += slice.length;
       done += slice.length;
       opts.onProgress(done, total);
     }
@@ -322,7 +385,9 @@ export async function restoreBackup(
             favorite: note.favorite,
           });
         let id = note.id;
-        await create(id).catch(async () => {
+        await create(id).catch(async (e) => {
+          // Taken by another account on this server; anything else is a real failure.
+          if (!(e instanceof ApiError && e.status === 409)) throw e;
           id = crypto.randomUUID();
           await create(id);
         });
@@ -356,6 +421,11 @@ export async function restoreBackup(
     // another account on this server: the AAD names the page, so its meta and
     // content are then re-encrypted for the new id.
     const pageIds = new Map<string, string>();
+    // The same for files, which their page's content names by id.
+    const fileIds = new Map<string, string>();
+    const filesOf = new Map<string, typeof files>();
+    for (const f of files) filesOf.set(f.pageId, [...(filesOf.get(f.pageId) ?? []), f]);
+    const restoredPages = new Set<string>();
     const build = async (p: (typeof pages)[number], fresh: boolean) => {
       const pageKey = await unwrapKey(
         backupKey,
@@ -364,10 +434,14 @@ export async function restoreBackup(
       );
       try {
         const id = fresh ? crypto.randomUUID() : p.id;
-        const move = async (env: string | null, ctx: (x: string) => string) =>
-          env && fresh
-            ? encryptString(pageKey, await decryptString(pageKey, env, ctx(p.id)), ctx(id))
-            : env;
+        const own = filesOf.get(p.id) ?? [];
+        if (fresh) for (const f of own) fileIds.set(f.id, crypto.randomUUID());
+        const move = async (env: string | null, ctx: (x: string) => string) => {
+          if (!env || !fresh) return env;
+          let text = await decryptString(pageKey, env, ctx(p.id));
+          for (const f of own) text = text.replaceAll(f.id, fileIds.get(f.id)!);
+          return encryptString(pageKey, text, ctx(id));
+        };
         pageIds.set(p.id, id);
         return {
           id,
@@ -386,8 +460,7 @@ export async function restoreBackup(
       }
     };
     let freshIds = false;
-    for (let i = 0; i < ordered.length; i += 100) {
-      const slice = ordered.slice(i, i + 100);
+    for (const slice of batches(ordered)) {
       const send = async () => {
         const batch = [];
         for (const p of slice) batch.push(await build(p, freshIds));
@@ -403,6 +476,7 @@ export async function restoreBackup(
           res = await send();
         }
         summary.restoredPages += res.created;
+        for (const p of slice) restoredPages.add(p.id);
       } catch {
         summary.failed += slice.length;
       }
@@ -410,7 +484,43 @@ export async function restoreBackup(
       opts.onProgress(done, total);
     }
 
-    // 7. Relationships between restored items.
+    // 7. Files in pages. Ciphertext under the page's key, so it goes up as it is
+    // unless the page or file has a new id, which the encryption is bound to.
+    const pageById = new Map(pages.map((p) => [p.id, p]));
+    for (const f of files) {
+      done++;
+      try {
+        const page = pageById.get(f.pageId)!;
+        const pageId = pageIds.get(f.pageId);
+        const bytes = pageId && restoredPages.has(f.pageId) ? await fileBytes(f.id) : null;
+        if (!pageId || !bytes) throw new Error("Not in this backup");
+        const id = fileIds.get(f.id) ?? f.id;
+        let blob = bytes;
+        let metaEnc = f.metaEnc;
+        if (id !== f.id) {
+          const key = await unwrapKey(
+            backupKey,
+            page.protectedKey,
+            pageAad.key(backup.keys.vaultId, page.id),
+          );
+          try {
+            const plain = await decryptBlob(key, bytes, pageAad.file(page.id, f.id));
+            const meta = await decryptString(key, f.metaEnc, pageAad.fileMeta(page.id, f.id));
+            blob = await encryptBlob(key, plain, pageAad.file(pageId, id));
+            metaEnc = await encryptString(key, meta, pageAad.fileMeta(pageId, id));
+          } finally {
+            wipe(key);
+          }
+        }
+        await patiently(() => sendPageFile(pageId, id, blob, metaEnc));
+        summary.restoredFiles++;
+      } catch {
+        summary.failed++;
+      }
+      opts.onProgress(done, total);
+    }
+
+    // 8. Relationships between restored items.
     for (const r of backup.relations) {
       const from = idMap.get(r.fromItemId);
       const to = idMap.get(r.toItemId);

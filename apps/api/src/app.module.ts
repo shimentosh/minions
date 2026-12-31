@@ -9,6 +9,7 @@ import { AuthController } from "./auth/auth.controller";
 import { AuthService } from "./auth/auth.service";
 import { EmailVerificationModule } from "./auth/email-verification";
 import { PasskeyController, PasskeyService } from "./auth/passkeys";
+import { CloudBackupModule } from "./cloud-backup/cloud-backup.module";
 import { SafeExceptionFilter } from "./common/exception.filter";
 import { SessionGuard } from "./common/guards";
 import { PrismaModule } from "./common/prisma.service";
@@ -22,6 +23,7 @@ import { PagesModule } from "./pages/pages.module";
 import { PeopleSharingModule } from "./people-sharing/people-sharing.module";
 import { SecurityModule } from "./security/security.module";
 import { SharesModule } from "./shares/shares.module";
+import { SiteIconsModule } from "./site-icons/site-icons.module";
 import { RotationController, RotationService } from "./vault/rotation";
 import { VaultController, VaultService } from "./vault/vault.controller";
 import { ItemsController } from "./vault-items/items.controller";
@@ -68,6 +70,8 @@ function throttlerStorage() {
     WorkspacesModule,
     PeopleSharingModule,
     OperatorModule,
+    CloudBackupModule,
+    SiteIconsModule,
   ],
   controllers: [
     HealthController,
