@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { GroupSwitcher } from "@/components/vault/group-switcher";
 import { ItemDetail } from "@/components/vault/item-detail";
 import { ItemRow } from "@/components/vault/item-row";
 import { ItemTable } from "@/components/vault/item-table";
@@ -434,30 +435,47 @@ export function VaultPage() {
             {codesToggle}
             {count}
           </div>
-          <div ref={listRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto">
-            {loading}
-            {empty}
-            {front && items.length > 0 && (
-              <QuickAccess
-                groups={groups}
-                only={onlyGroup?.platform?.key ?? null}
-                onOnly={setPicked}
-                onOpen={select}
-              />
-            )}
-            {items.length > 0 && (
-              <ItemTable
-                items={onlyGroup?.items ?? items}
-                groups={onlyGroup ? [onlyGroup] : groups}
-                expandAll={!!search.q}
-                activeId={search.item}
-                onOpen={select}
-                sort={search.sort ?? "updated"}
-                onSort={setSort}
-                trash={search.trash}
-                compact={!!search.item || !!codesPanel}
-              />
-            )}
+          <div
+            ref={listRef}
+            onScroll={onScroll}
+            className="min-h-0 flex-1 overflow-auto bg-muted/40"
+          >
+            <div className="flex flex-col gap-4 p-4">
+              {loading}
+              {empty}
+              {front && items.length > 0 && (
+                <QuickAccess
+                  groups={groups}
+                  only={onlyGroup?.platform?.key ?? null}
+                  onOnly={setPicked}
+                  onOpen={select}
+                />
+              )}
+              {items.length > 0 && (
+                // Clipped, not hidden: a hidden overflow would stop the header from sticking.
+                <section
+                  aria-label={title}
+                  className="overflow-clip rounded-xl border border-border bg-card"
+                >
+                  {front && (
+                    <h2 className="px-4 pt-4 pb-2 font-medium text-sm">
+                      {onlyGroup?.platform?.name ?? title}
+                    </h2>
+                  )}
+                  <ItemTable
+                    items={onlyGroup?.items ?? items}
+                    groups={onlyGroup ? [onlyGroup] : groups}
+                    expandAll={!!search.q}
+                    activeId={search.item}
+                    onOpen={select}
+                    sort={search.sort ?? "updated"}
+                    onSort={setSort}
+                    trash={search.trash}
+                    compact={!!search.item || !!codesPanel}
+                  />
+                </section>
+              )}
+            </div>
             {tail}
           </div>
           <BulkBar items={items} trash={search.trash} />
@@ -465,8 +483,13 @@ export function VaultPage() {
         {codesPanel}
         {search.item && (
           <aside className="flex w-full min-w-0 flex-col border-border border-l md:w-[28rem] md:shrink-0 xl:w-[32rem]">
-            <div className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3">
-              <span className="text-muted-foreground text-xs">Details</span>
+            <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-border border-b px-3">
+              <GroupSwitcher
+                items={items}
+                id={search.item}
+                onSelect={select}
+                fallback={<span className="text-muted-foreground text-xs">Details</span>}
+              />
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -528,7 +551,12 @@ export function VaultPage() {
       </div>
       <div className={cn("min-w-0 flex-1 overflow-y-auto", !search.item && "hidden md:block")}>
         {search.item ? (
-          <ItemDetail key={search.item} id={search.item} onClose={() => select(undefined)} />
+          <>
+            <div className="px-4 pt-3 empty:hidden">
+              <GroupSwitcher items={items} id={search.item} onSelect={select} />
+            </div>
+            <ItemDetail key={search.item} id={search.item} onClose={() => select(undefined)} />
+          </>
         ) : (
           <div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground text-sm">
             <div>

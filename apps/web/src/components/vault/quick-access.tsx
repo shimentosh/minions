@@ -70,11 +70,15 @@ export function QuickAccess({
   const platforms = useMemo(() => topPlatforms(groups), [groups]);
   if (!regular?.length && !platforms.length) return null;
   return (
-    <div className="space-y-3 border-border border-b px-3 py-3">
+    <>
       {!!regular?.length && (
-        <section aria-label="Used regularly">
-          <h2 className="mb-1.5 font-medium text-xs">
-            Used regularly <span className="text-muted-foreground">· last 7 days</span>
+        <section
+          aria-label="Used regularly"
+          className="rounded-xl border border-border bg-card p-4"
+        >
+          <h2 className="mb-3 font-medium text-sm">
+            Used regularly{" "}
+            <span className="font-normal text-muted-foreground text-xs">· last 7 days</span>
           </h2>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-2">
             {regular.map((item) => (
@@ -84,9 +88,12 @@ export function QuickAccess({
         </section>
       )}
       {!!platforms.length && (
-        <section aria-label="Popular platforms">
-          <h2 className="mb-1.5 font-medium text-xs">Popular platforms</h2>
-          <div className="flex flex-wrap gap-1.5">
+        <section
+          aria-label="Popular platforms"
+          className="rounded-xl border border-border bg-card p-4"
+        >
+          <h2 className="mb-3 font-medium text-sm">Popular platforms</h2>
+          <div className="flex flex-wrap gap-2">
             {platforms.map(({ platform, items }) => {
               const active = only === platform!.key;
               return (
@@ -117,7 +124,7 @@ export function QuickAccess({
           </div>
         </section>
       )}
-    </div>
+    </>
   );
 }
 

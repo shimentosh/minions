@@ -249,7 +249,7 @@ export function QuickActions({ item }: { item: VaultItemSummary }) {
       : []),
   ];
   return (
-    <div className="ml-auto flex shrink-0 gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:hidden">
+    <div className="ml-auto hidden shrink-0 gap-0.5 group-focus-within/row:flex group-hover/row:flex pointer-coarse:hidden!">
       {actions.map(({ label, icon: Icon, run }) => (
         <button
           key={label}

@@ -14,7 +14,8 @@ export function PlatformMark({ platform, name }: { platform: Platform | null; na
           src={icon}
           alt=""
           draggable={false}
-          className="size-5 object-contain"
+          // Some SVG icons turn white in dark mode; the tile behind stays white.
+          className="size-5 object-contain [color-scheme:light]"
           onError={() => setBroken(icon)}
         />
       </span>

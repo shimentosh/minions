@@ -80,6 +80,21 @@ try {
   await popular.getByRole("button", { name: /Instagram/ }).click();
   await row("Shop").waitFor();
 
+  step("switch between a platform's accounts from the open item");
+  await popular.getByRole("button", { name: /Instagram/ }).click();
+  await row("Insta two").last().click();
+  const heading = (name) => page.getByRole("heading", { name });
+  await heading("Insta two").waitFor();
+  await page.getByRole("button", { name: "Switch Instagram item" }).click();
+  await page.waitForTimeout(300);
+  await shot("quick-switch");
+  await page.getByRole("menuitemradio", { name: /Insta one/ }).click();
+  await heading("Insta one").waitFor();
+  await page.getByRole("button", { name: "Next Instagram item" }).click();
+  await heading("Insta two").waitFor();
+  await page.getByRole("button", { name: "Close details" }).click();
+  await popular.getByRole("button", { name: /Instagram/ }).click();
+
   // The only account of its platform, so its row carries the platform's name.
   const shop = "Shop";
   step("change only the password, from the row");
