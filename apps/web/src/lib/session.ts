@@ -10,6 +10,7 @@ import {
   generateKey,
   generateUserKeyPair,
   importPrivateKey,
+  KEEP_OPEN_MINUTES,
   type MeResponse,
   newKdfParams,
   openPrivateKey,
@@ -30,15 +31,17 @@ import { create } from "zustand";
 import { ApiError, del, get, isTauri, onApiError, post, setBearerToken } from "./api";
 import { forgetDesktopSession, rememberDesktopSession } from "./desktop";
 import { deviceInfo } from "./device";
+import { forgetKeys, keepKeys, loadKeptKeys } from "./keep-open";
 import { type RotationProgress, runRotation } from "./key-rotation";
 import { queryClient } from "./query";
 
 /**
  * Who is signed in and whether the vault is open.
  *
- * The vault key lives in this module's memory and nowhere else: not in
- * localStorage, sessionStorage, IndexedDB or the query cache. Locking wipes
- * it, and a reload means unlocking again.
+ * The vault key lives in this module's memory: never in localStorage,
+ * sessionStorage or the query cache. Locking wipes it, and a reload means
+ * unlocking again, unless the person chose "Stay open on this device": then an
+ * encrypted copy is kept in this browser (see keep-open.ts) until they lock.
  */
 
 export type SessionStatus = "loading" | "signed-out" | "two-factor" | "locked" | "unlocked";
@@ -278,9 +281,53 @@ export async function rotateVaultKey(
   vaultKey = fresh;
   // Cached ciphertext is under the old key.
   queryClient.clear();
+  void syncKeptKeys();
+}
+
+/** The vault key that was last kept on this device, so it is written once. */
+let keptFor: Uint8Array | null = null;
+
+const staysOpen = (me: MeResponse | null) =>
+  !isTauri && me?.user.autoLockMinutes === KEEP_OPEN_MINUTES;
+
+/** Keeps the keys on this device, or drops them, per the auto-lock setting. */
+async function syncKeptKeys() {
+  const { me, status } = useSession.getState();
+  if (!me || status !== "unlocked" || !vaultKey) return;
+  if (!staysOpen(me)) {
+    keptFor = null;
+    await forgetKeys();
+    return;
+  }
+  const current = vaultKey;
+  if (keptFor === current) return;
+  keptFor = current;
+  const kept = await keepKeys(
+    { userId: me.user.id, vaultId: me.vaultId, ...(await keysForExtension()) },
+    // Locked or re-keyed while the server was answering: nothing is written.
+    () => vaultKey === current,
+  ).catch(() => false);
+  if (!kept && keptFor === current) keptFor = null;
+}
+
+/** After a reload: opens the vault from the keys kept on this device, if they still may. */
+let reopening: Promise<void> | null = null;
+function reopenKept(me: MeResponse): Promise<void> {
+  reopening ??= (async () => {
+    if (!staysOpen(me) || !me.session.vaultUnlocked) return forgetKeys();
+    const kept = await loadKeptKeys();
+    if (kept && !vaultKey && (await openWithKeys(kept, me))) keptFor = vaultKey;
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      reopening = null;
+    });
+  return reopening;
 }
 
 function closeVault() {
+  keptFor = null;
+  void forgetKeys();
   wipe(vaultKey);
   vaultKey = null;
   sharing = null;
@@ -298,13 +345,20 @@ function closeVault() {
  * the master password again. Only while the server still has this session
  * unlocked; otherwise the master password is needed as usual.
  */
-export async function openFromExtension(given: {
+export async function openFromExtension(given: GivenKeys): Promise<boolean> {
+  if (!(await openWithKeys(given, await get<MeResponse>("/auth/me")))) return false;
+  await useSession.getState().refresh();
+  return useSession.getState().status === "unlocked";
+}
+
+interface GivenKeys {
   userId: string;
   vaultId: string;
   vaultKey: string;
   privateKey: string | null;
-}): Promise<boolean> {
-  const me = await get<MeResponse>("/auth/me");
+}
+
+async function openWithKeys(given: GivenKeys, me: MeResponse): Promise<boolean> {
   if (!me.session.vaultUnlocked || me.user.id !== given.userId || me.vaultId !== given.vaultId)
     return false;
   const keys = await get<VaultKeys>("/vault/keys");
@@ -334,8 +388,7 @@ export async function openFromExtension(given: {
       wipe(pkcs8);
     }
   }
-  await useSession.getState().refresh();
-  return useSession.getState().status === "unlocked";
+  return true;
 }
 
 /** After the second factor, the master password from step one opens the vault. */
@@ -458,9 +511,11 @@ export const useSession = create<SessionState>((set, getState) => ({
   async refresh() {
     try {
       const me = await get<MeResponse>("/auth/me");
+      if (!vaultKey) await reopenKept(me);
       // The server may still consider the vault unlocked, but without the key
       // in memory (e.g. after a reload) this client is locked.
       set({ me, status: vaultKey && me.session.vaultUnlocked ? "unlocked" : "locked" });
+      void syncKeptKeys();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401)
         set({ me: null, status: pendingStretchedKey ? "two-factor" : "signed-out" });
@@ -618,6 +673,7 @@ export const useSession = create<SessionState>((set, getState) => ({
   setSettings(settings) {
     const me = getState().me;
     if (me) set({ me: { ...me, user: { ...me.user, ...settings } } });
+    void syncKeptKeys();
   },
 }));
 

@@ -56,13 +56,17 @@ export const persisted = {
   },
 };
 
-// ─── "Remember on this computer" ─────────────────────────────────────────────
-// Only when the user turns it on. The vault keys are kept encrypted under an
-// AES key that cannot be read out by script (a non-extractable CryptoKey),
-// in this extension's own IndexedDB. Locking or signing out deletes both.
-// This protects against other extensions, websites and casual copying of
-// files; not against someone using this computer account, which is the
-// trade-off the user chose for not typing the master password again.
+// ─── Kept open on this computer ──────────────────────────────────────────────
+// Only when the user chose it ("Stay open on this device" in the app, or
+// "Remember on this computer" here). The vault keys are encrypted twice: under
+// a key the server gives only to this session, while it is unlocked and not
+// revoked, together with this browser's device cookie; and under an AES key
+// that script cannot read out (a non-extractable CryptoKey). Both boxes are in
+// this extension's own IndexedDB; locking or signing out deletes them. A copy
+// of these files opens nothing without the cookie, which Chrome encrypts with
+// the operating system's key store on macOS and Windows. It does not protect
+// against someone using this computer account: that is the trade-off the user
+// chose for not typing the master password again.
 
 export interface RememberedKeys {
   userId: string;
@@ -74,8 +78,15 @@ export interface RememberedKeys {
 const DEVICE_KEY = "deviceKey";
 const REMEMBERED = "remembered";
 
+const serverBox = (secret: Uint8Array<ArrayBuffer>) =>
+  crypto.subtle.importKey("raw", secret, "AES-GCM", false, ["encrypt", "decrypt"]);
+
 export const remembered = {
-  async save(v: RememberedKeys) {
+  /** Whether anything is kept, without opening it. */
+  async any(): Promise<boolean> {
+    return !!(await run("readonly", (s) => s.get(REMEMBERED)).catch(() => undefined));
+  },
+  async save(v: RememberedKeys, secret: Uint8Array<ArrayBuffer>) {
     let key = await run<CryptoKey | undefined>("readonly", (s) => s.get(DEVICE_KEY));
     if (!key) {
       key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
@@ -85,14 +96,15 @@ export const remembered = {
       await run("readwrite", (s) => s.put(key, DEVICE_KEY));
     }
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt(
+    const inner = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },
-      key,
+      await serverBox(secret),
       new TextEncoder().encode(JSON.stringify(v)),
     );
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, inner);
     await run("readwrite", (s) => s.put({ iv, data }, REMEMBERED));
   },
-  async load(): Promise<RememberedKeys | null> {
+  async load(secret: Uint8Array<ArrayBuffer>): Promise<RememberedKeys | null> {
     const key = await run<CryptoKey | undefined>("readonly", (s) => s.get(DEVICE_KEY)).catch(
       () => undefined,
     );
@@ -102,7 +114,9 @@ export const remembered = {
     ).catch(() => undefined);
     if (!key || !box) return null;
     try {
-      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.iv }, key, box.data);
+      const alg = { name: "AES-GCM", iv: box.iv };
+      const inner = await crypto.subtle.decrypt(alg, key, box.data);
+      const plain = await crypto.subtle.decrypt(alg, await serverBox(secret), inner);
       return JSON.parse(new TextDecoder().decode(plain)) as RememberedKeys;
     } catch {
       return null;

@@ -192,7 +192,7 @@ describe("vault key rotation", () => {
       .send(await buildItem(user, "LOGIN", "x", { username: "u" }))
       .expect(409);
     await user.agent.get("/vault/export").expect(409);
-    await user.agent.post("/vault/heartbeat").expect(204);
+    await user.agent.post("/vault/heartbeat").expect(200);
     await user.agent.get("/vault/items").expect(200);
     await user.agent.post("/vault/rotation/finish").expect(409);
 

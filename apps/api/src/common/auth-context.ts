@@ -56,6 +56,12 @@ const PRODUCTION = process.env.NODE_ENV === "production";
  */
 export const SESSION_COOKIE = PRODUCTION ? "__Host-minions_session" : "minions_session";
 
+/**
+ * One half of what encrypts the keys a browser keeps for "Stay open on this
+ * device" (see VaultService.deviceKey). It opens nothing by itself.
+ */
+export const DEVICE_COOKIE = PRODUCTION ? "__Host-minions_device" : "minions_device";
+
 /** The same attributes must be used to set and to clear the cookie. */
 export const SESSION_COOKIE_OPTIONS = {
   httpOnly: true,

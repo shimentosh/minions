@@ -1,11 +1,12 @@
-import { estimateStrength, normalizeBackupCode } from "@minions/core";
+import { estimateStrength, KEEP_OPEN_MINUTES, normalizeBackupCode } from "@minions/core";
 import { Eye, EyeOff, Fingerprint, Lock, Mail, ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage, post } from "@/lib/api";
+import { errorMessage, isTauri, patch, post } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useUnlockFromExtension } from "@/lib/extension-bridge";
 import { checkBackupCode, requestPasswordReset, useSession } from "@/lib/session";
@@ -858,6 +859,9 @@ export function LockScreen() {
   const me = useSession((s) => s.me);
   const unlock = useSession((s) => s.unlock);
   const logout = useSession((s) => s.logout);
+  const setSettings = useSession((s) => s.setSettings);
+  const offerStay = !isTauri && !!me && me.user.autoLockMinutes !== KEEP_OPEN_MINUTES;
+  const [stay, setStay] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -872,6 +876,13 @@ export function LockScreen() {
           try {
             await unlock(password);
             setPassword("");
+            if (offerStay && stay) {
+              // The same choice as Settings → Auto-lock. Unlocked either way.
+              const s = await patch<{ autoLockMinutes: number }>("/users/me/settings", {
+                autoLockMinutes: KEEP_OPEN_MINUTES,
+              }).catch(() => null);
+              if (s) setSettings({ autoLockMinutes: s.autoLockMinutes });
+            }
           } catch (err) {
             setError(errorMessage(err));
           } finally {
@@ -889,6 +900,12 @@ export function LockScreen() {
             autoComplete="current-password"
           />
         </div>
+        {offerStay && (
+          <Label className="font-normal text-muted-foreground text-sm">
+            <Checkbox checked={stay} onCheckedChange={(v) => setStay(v === true)} />
+            Stay open on this device, don't ask again
+          </Label>
+        )}
         <FormError error={error} />
         <Button type="submit" className="w-full" loading={busy} disabled={!password}>
           <Lock /> Unlock

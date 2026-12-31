@@ -1,3 +1,4 @@
+import { KEEP_OPEN_MINUTES } from "@minions/core";
 import {
   CanActivate,
   ConflictException,
@@ -7,6 +8,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
+import type { Response } from "express";
 import { loadConfig } from "../config";
 import {
   ALLOW_PENDING_2FA,
@@ -14,6 +16,7 @@ import {
   CLIENT_HEADER,
   IS_PUBLIC,
   SESSION_COOKIE,
+  SESSION_COOKIE_OPTIONS,
 } from "./auth-context";
 import { PrismaService } from "./prisma.service";
 import { sha256 } from "./server-crypto";
@@ -60,7 +63,10 @@ export class SessionGuard implements CanActivate {
       include: {
         device: { select: { revokedAt: true } },
         user: {
-          select: { vaults: { select: { id: true }, take: 1, orderBy: { createdAt: "asc" } } },
+          select: {
+            autoLockMinutes: true,
+            vaults: { select: { id: true }, take: 1, orderBy: { createdAt: "asc" } },
+          },
         },
       },
     });
@@ -78,16 +84,22 @@ export class SessionGuard implements CanActivate {
     if (now.getTime() - session.lastActiveAt.getTime() > TOUCH_INTERVAL_MS) {
       // A bearer session (extension, desktop) in use keeps going: past half its
       // lifetime it is renewed, so a device used every day never signs out.
-      // Cookie sessions end with their cookie, so they are left as they are.
+      // A cookie session ends with its cookie, unless the person chose to stay
+      // open on their devices: then both are renewed together.
       const ttl = loadConfig().session.ttlDays * 86_400_000;
       const renew =
-        !!bearer &&
+        (!!bearer || session.user.autoLockMinutes === KEEP_OPEN_MINUTES) &&
         session.state === "ACTIVE" &&
         session.expiresAt.getTime() - now.getTime() < ttl / 2;
       await this.prisma.session.update({
         where: { id: session.id },
         data: { lastActiveAt: now, ...(renew ? { expiresAt: new Date(now.getTime() + ttl) } : {}) },
       });
+      if (renew && !bearer)
+        context
+          .switchToHttp()
+          .getResponse<Response>()
+          .cookie(SESSION_COOKIE, token, { ...SESSION_COOKIE_OPTIONS, maxAge: ttl });
       if (session.deviceId) {
         await this.prisma.device.update({
           where: { id: session.deviceId },

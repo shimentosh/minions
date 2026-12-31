@@ -64,6 +64,13 @@ export interface AuthResult {
   keys?: VaultKeys;
 }
 
+/**
+ * The auto-lock choice "Stay open on this device": four weeks since the last
+ * use. With it the web app and the extension keep their keys, encrypted, in
+ * the browser, so a reload or a restart does not ask for the master password.
+ */
+export const KEEP_OPEN_MINUTES = 40_320;
+
 export interface UserSettings {
   autoLockMinutes: number;
   clipboardClearSeconds: number;

@@ -27,7 +27,7 @@ and restores full end-to-end encryption for that account.
 |---|---|---|
 | Passwords, API keys, card numbers, CVV, TOTP secrets, private keys, note bodies | `vault_item_fields.value`, `vault_item_versions.fields`, `notes.content_enc`, shares | AES-256-GCM under the vault key, AAD bound to item+field. Server refuses plaintext in a sensitive field. |
 | Master password | User's head, briefly in client memory | Never sent or stored. Argon2id (64 MiB, t=3) on the client. |
-| Vault key / user key | Client memory only (web: module scope; extension: `chrome.storage.session`) | Wrapped (AES-GCM) by the user key / stretched master key. Wipe on lock. |
+| Vault key / user key | Client memory only (web: module scope; extension: `chrome.storage.session`). Opt-in "Stay open on this device": also in IndexedDB, doubly encrypted (see Stay open below) | Wrapped (AES-GCM) by the user key / stretched master key. Wipe on lock. |
 | Usernames, item names, hosts, tags, projects | Plaintext columns | Server-side authorization only. **Readable from a DB dump** (see R1). |
 | Pages: titles, icons, content, database schemas and values, files | `pages.meta_enc`, `pages.content_enc`, `page_versions`, `page_files` | AES-256-GCM under a per-page key wrapped by the vault key, AAD bound to page and file. Server refuses plaintext. Tree shape, order and sizes are visible (R12). |
 | Session tokens | Client: HttpOnly cookie (web), OS keychain (desktop), the extension origin's IndexedDB (extension; unreadable by content scripts, so it stays signed in across restarts while the vault key does not persist) | 256-bit random; DB stores SHA-256 only; revocable; 30-day expiry. |
@@ -215,6 +215,17 @@ limit. They are listed so nobody mistakes them for solved.
   code nothing can be recovered. Tested in `backup-codes.test.ts`.
 - **New device:** sign in with email, master password and 2FA; the client
   derives the keys locally. The server raises a `new_device` security event.
+- **Stay open on this device** (opt-in, off by default): the browser keeps the
+  vault keys, encrypted under a key the server derives from the session, the
+  HttpOnly device cookie and the wrapped vault key, and under a
+  non-extractable CryptoKey. Copied IndexedDB files alone open nothing, and
+  revoking the device ends the server's half at once. Two-factor guards new
+  sign-ins; it is not asked again for a session that already passed it.
+  What this does **not** stop: someone using the unlocked browser profile, or
+  malware running as the user, which can take the cookies as well. Chrome
+  encrypts cookies with the OS key store on macOS and Windows; on Linux
+  without a key store a full profile copy is enough. Tested in
+  `device-key.test.ts` and `tests/e2e/stay-open.mjs`.
 - **Lost device:** revoke it under Devices (ends its sessions immediately), or
   use Emergency lock. Its vault key may already have been in memory if it was
   unlocked when lost: change the vault key (R4) to protect anything written later,

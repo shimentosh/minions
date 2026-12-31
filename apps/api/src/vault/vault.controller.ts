@@ -10,13 +10,14 @@ import {
   Module,
   Patch,
   Post,
+  Req,
   Res,
   UseGuards,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Type } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsString, IsUUID, Length, ValidateNested } from "class-validator";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { ActivityService } from "../activity/activity.service";
 import { AuthKeyDto, DeviceDto } from "../auth/auth.dto";
 import { AuthService } from "../auth/auth.service";
@@ -25,11 +26,14 @@ import {
   type AuthContext,
   Client,
   type ClientInfo,
+  DEVICE_COOKIE,
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
 } from "../common/auth-context";
 import { VaultUnlockedGuard } from "../common/guards";
 import { PrismaService } from "../common/prisma.service";
+import { hmac, newToken } from "../common/server-crypto";
+import { loadConfig } from "../config";
 import { SessionsService } from "../sessions/sessions.service";
 import { backupSnapshot } from "./backup-snapshot";
 
@@ -136,6 +140,29 @@ export class VaultService {
     return { token };
   }
 
+  /**
+   * "Stay open on this device": the browser keeps its keys encrypted under
+   * this value, which it must ask for each time it starts. It exists only for
+   * this session (unlocked and not revoked), this vault key and this browser's
+   * device cookie, so a copy of what the browser stored opens nothing without
+   * all three. Nothing is stored here, and the keys themselves never arrive.
+   */
+  async deviceKey(ctx: AuthContext, deviceCookie: string) {
+    const vault = await this.prisma.vault.findUniqueOrThrow({
+      where: { id: ctx.vaultId },
+      select: { protectedKey: true },
+    });
+    const context = ["device-key:v1", ctx.sessionId, deviceCookie, vault.protectedKey].join(":");
+    return { key: hmac(loadConfig().serverEncryptionKey, context).toString("base64") };
+  }
+
+  async autoLock(ctx: AuthContext) {
+    return this.prisma.user.findUniqueOrThrow({
+      where: { id: ctx.userId },
+      select: { autoLockMinutes: true },
+    });
+  }
+
   /** Revokes every session of the account, this one included. */
   async emergencyLock(ctx: AuthContext) {
     const count = await this.sessions.revokeAll(ctx, true);
@@ -194,11 +221,32 @@ export class VaultController {
     return this.vault.unlock(auth, dto.authKey);
   }
 
-  /** Sent while the user is active, to slide the unlock window (the guard does the sliding). */
+  /**
+   * Sent while the user is active, to slide the unlock window (the guard does
+   * the sliding). Answers with the auto-lock setting, so the extension follows
+   * a change made in the app.
+   */
   @UseGuards(VaultUnlockedGuard)
   @Post("heartbeat")
-  @HttpCode(204)
-  heartbeat() {}
+  @HttpCode(200)
+  heartbeat(@Auth() auth: AuthContext) {
+    return this.vault.autoLock(auth);
+  }
+
+  @UseGuards(VaultUnlockedGuard)
+  @Post("device-key")
+  @HttpCode(200)
+  deviceKey(
+    @Auth() auth: AuthContext,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const sent = req.cookies?.[DEVICE_COOKIE] as unknown;
+    const cookie = typeof sent === "string" && /^[\w-]{43}$/.test(sent) ? sent : newToken();
+    // Set again each time, so it lasts as long as the browser is in use.
+    res.cookie(DEVICE_COOKIE, cookie, { ...SESSION_COOKIE_OPTIONS, maxAge: 400 * 86_400_000 });
+    return this.vault.deviceKey(auth, cookie);
+  }
 
   @Post("lock")
   @HttpCode(204)

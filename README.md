@@ -132,7 +132,8 @@ vault key  ──AES-256-GCM──► every secret field and note body, bound to
 - Secrets, card numbers, private keys, `.env` values and note bodies are stored as
   **ciphertext only**. The API refuses a sensitive field that is not encrypted, so even a
   buggy client cannot save a plaintext secret.
-- Keys live **only in memory**; locking or reloading wipes them.
+- Keys live **only in memory**; locking or reloading wipes them. If you choose **Stay open on
+  this device** (Settings → Auto-lock), an encrypted copy stays in that browser until you lock.
 - **Honest limits:** some metadata stays readable to the server so search and the Security
   Center work (item names, usernames, hosts, projects, tags, dates). A server that is
   actively compromised could serve a modified web app. The browser extension and desktop

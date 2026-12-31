@@ -461,6 +461,42 @@ try {
     "after a lock it is forgotten: a restart asks again",
   );
   await popup.evaluate(() => chrome.storage.local.set({ settings: { autoSave: false } }));
+
+  // "Stay open on this device", chosen in the app: the same, with no switch here.
+  const autoLock = (minutes) =>
+    popup.evaluate(
+      async ([api, autoLockMinutes]) => {
+        const { token } = await chrome.storage.session.get("token");
+        const r = await fetch(`${api}/users/me/settings`, {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            "x-minions-client": "extension",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ autoLockMinutes }),
+        });
+        return r.ok;
+      },
+      [API, minutes],
+    );
+  const restartedStatus = async () => {
+    await popup.evaluate(() => chrome.storage.session.clear());
+    return (await msg({ type: "state" })).data.status;
+  };
+  await msg({ type: "unlock", password });
+  check(await autoLock(core.KEEP_OPEN_MINUTES), "the app's setting is accepted");
+  await msg({ type: "lock" });
+  await msg({ type: "unlock", password });
+  check((await restartedStatus()) === "unlocked", "stay open: unlocked after a restart");
+  await ctx.clearCookies({ name: "minions_device" });
+  check(
+    (await restartedStatus()) === "locked",
+    "a copy without this browser's device cookie opens nothing",
+  );
+  await msg({ type: "unlock", password });
+  await autoLock(43_200);
+  check((await restartedStatus()) === "locked", "turned off in the app: a restart asks again");
   await msg({ type: "unlock", password });
 
   // Saved automatically: a new login once the sign-in goes through, with an Undo.

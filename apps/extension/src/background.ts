@@ -3,9 +3,10 @@
  *
  * - The vault key lives in chrome.storage.session, which is held in memory,
  *   never written to disk, cleared when the browser closes, and (with
- *   TRUSTED_CONTEXTS) unreadable from content scripts. Only the session token
- *   and account email persist (persist.ts), so the extension stays signed in
- *   and a browser restart means unlocking, not signing in again.
+ *   TRUSTED_CONTEXTS) unreadable from content scripts. The session token and
+ *   account email persist (persist.ts), so a browser restart means unlocking,
+ *   not signing in again; and not even that when the user chose to stay open
+ *   on this device, which keeps the keys there too, encrypted.
  * - "Sign in with Minions app": the web app, unlocked in this browser, hands
  *   the extension a session of its own and the vault key through the content
  *   script on the app's origin, so no password is typed here at all.
@@ -32,6 +33,7 @@ import {
   type ItemField,
   type ItemTypeDef,
   importPrivateKey,
+  KEEP_OPEN_MINUTES,
   keyAad,
   type MeResponse,
   normalizeHost,
@@ -166,8 +168,47 @@ async function currentToken(): Promise<string | undefined> {
 
 let reopening: Promise<void> | null = null;
 
+/** Kept open on this computer: chosen in the app for every device, or here for this one. */
+async function keepsOpen(autoLockMinutes: number | undefined): Promise<boolean> {
+  return autoLockMinutes === KEEP_OPEN_MINUTES || !!(await settings()).rememberDevice;
+}
+
 /**
- * "Remember on this computer": after a browser restart, open again from the
+ * The server's half of what encrypts the kept keys. It depends on a device
+ * cookie, set by the first call, so it is asked for until two answers agree
+ * (the app may be doing the same at this moment). Null when cookies do not
+ * stick: then nothing is kept.
+ */
+async function deviceSecret(token?: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  let last = "";
+  for (let i = 0; i < 4; i++) {
+    const { key } = await api<{ key: string }>("/vault/device-key", {
+      method: "POST",
+      cookies: true,
+      token,
+    });
+    if (key === last) return fromBase64(key);
+    last = key;
+  }
+  return null;
+}
+
+/** Runs calls one after another, each after the last has finished. */
+function queue() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = last.then(fn, fn);
+    last = run.catch(() => undefined);
+    return run;
+  };
+}
+
+/** Writing and deleting the kept keys, in turn: a lock always has the last word. */
+const keepInTurn = queue();
+const forgetKeys = () => keepInTurn(() => remembered.clear());
+
+/**
+ * Kept open on this computer: after a browser restart, open again from the
  * keys kept on this computer, as long as the server still has this session
  * unlocked. If the server has locked it, the master password is needed (and
  * the kept keys are dropped).
@@ -176,15 +217,23 @@ function reopenRemembered(): Promise<void> {
   reopening ??= (async () => {
     const s = await session.get();
     if (s.status !== "locked" || !s.token) return;
-    if (!(await settings()).rememberDevice) return;
-    const kept = await remembered.load();
-    if (!kept || kept.userId !== s.userId) return;
+    if (!(await remembered.any())) return;
     const me = await api<MeResponse>("/auth/me", { token: s.token }).catch(() => null);
     if (!me) return; // Offline: try again later.
-    if (!me.session.vaultUnlocked || me.user.id !== kept.userId || me.vaultId !== kept.vaultId) {
-      await remembered.clear();
+    if (!me.session.vaultUnlocked || !(await keepsOpen(me.user.autoLockMinutes))) {
+      await forgetKeys();
       return;
     }
+    const secret = await deviceSecret(s.token).catch(() => undefined);
+    if (secret === undefined) return; // Offline: try again later.
+    const kept = secret && (await remembered.load(secret));
+    if (!kept || me.user.id !== kept.userId || me.vaultId !== kept.vaultId) {
+      await forgetKeys();
+      return;
+    }
+    // Locked, signed out or connected anew meanwhile: that stands.
+    const now = await session.get();
+    if (now.status !== "locked" || now.token !== s.token || !(await remembered.any())) return;
     await session.set({
       vaultKey: kept.vaultKey,
       ...(kept.privateKey ? { privateKey: kept.privateKey } : {}),
@@ -206,16 +255,20 @@ function reopenRemembered(): Promise<void> {
 /** Keeps (or drops) this computer's copy of the keys, per the user's setting. */
 async function rememberIfWanted() {
   const s = await session.get();
-  if (!(await settings()).rememberDevice || s.status !== "unlocked") return;
-  if (!s.userId || !s.vaultId || !s.vaultKey) return;
-  await remembered
-    .save({
-      userId: s.userId,
-      vaultId: s.vaultId,
-      vaultKey: s.vaultKey,
-      privateKey: s.privateKey ?? null,
-    })
-    .catch(() => undefined);
+  if (s.status !== "unlocked") return;
+  if (!(await keepsOpen(s.autoLockMinutes))) return forgetKeys();
+  const { userId, vaultId, vaultKey: key } = s;
+  if (!userId || !vaultId || !key) return;
+  const secret = await deviceSecret().catch(() => null);
+  if (!secret) return;
+  await keepInTurn(async () => {
+    const now = await session.get();
+    if (now.status !== "unlocked" || now.vaultKey !== key) return;
+    await remembered.save(
+      { userId, vaultId, vaultKey: key, privateKey: s.privateKey ?? null },
+      secret,
+    );
+  }).catch(() => undefined);
 }
 
 /** Remembers the signed-in account across restarts (never a key). */
@@ -233,6 +286,8 @@ async function api<T>(
     query?: Record<string, string>;
     /** Another session's token (checking or ending one); its failures never sign this one out. */
     token?: string;
+    /** Send and accept this site's cookies: only for the device cookie. */
+    cookies?: boolean;
   } = {},
 ): Promise<T> {
   const token = init.token ?? (await currentToken());
@@ -248,7 +303,7 @@ async function api<T>(
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-    credentials: "omit",
+    credentials: init.cookies ? "include" : "omit",
     cache: "no-store",
   });
   if (res.status === 204) return undefined as T;
@@ -333,21 +388,31 @@ async function openVault(stretchedKey: Uint8Array<ArrayBuffer>, keys: VaultKeys)
 }
 
 async function lockLocally() {
-  // Locked means locked on this computer too: the next start asks again.
-  await remembered.clear();
   await session.clear(["vaultKey", "privateKey", "stretchedKey", "pending", "recentUsername"]);
   const { token } = await session.get();
   await session.set({ status: token ? "locked" : "signed-out" });
+  // Locked means locked on this computer too: the next start asks again.
+  await forgetKeys();
   await chrome.alarms.clear(LOCK_ALARM);
   await chrome.action.setBadgeText({ text: "" });
 }
 
 async function signOutLocally() {
   await persisted.clear();
-  await remembered.clear();
   await chrome.storage.session.clear();
   await session.set({ status: "signed-out" });
+  await forgetKeys();
   await chrome.alarms.clear(LOCK_ALARM);
+}
+
+/** Keeps the server's unlock window open, and follows an auto-lock change made in the app. */
+async function heartbeat() {
+  const r = await api<{ autoLockMinutes: number } | undefined>("/vault/heartbeat", {
+    method: "POST",
+  }).catch(() => undefined);
+  if (!r || (await session.get()).autoLockMinutes === r.autoLockMinutes) return;
+  await session.set({ autoLockMinutes: r.autoLockMinutes });
+  await rememberIfWanted();
 }
 
 async function scheduleLock() {
@@ -373,11 +438,11 @@ async function checkAutoLock() {
   const minutes = s.autoLockMinutes ?? 15;
   // "Stay unlocked while the browser is open" (the default): no idle lock, and
   // the server's unlock window is kept open for as long as the browser runs.
-  // The vault key still lives in memory only, so closing the browser locks.
+  // Closing the browser locks, unless the keys are kept on this computer.
   const prefs = await settings();
-  if (minutes > 0 && (prefs.lockMode !== "idle" || prefs.rememberDevice)) {
+  if (minutes > 0 && (prefs.lockMode !== "idle" || (await keepsOpen(minutes)))) {
     await session.set({ lastTick: now, lastActivity: now });
-    await api("/vault/heartbeat", { method: "POST" }).catch(() => undefined);
+    await heartbeat();
     return;
   }
   const awake = now - (s.lastTick ?? now) < SLEPT_AFTER_MS;
@@ -391,7 +456,7 @@ async function checkAutoLock() {
     await lockLocally();
     return;
   }
-  if (active) await api("/vault/heartbeat", { method: "POST" }).catch(() => undefined);
+  if (active) await heartbeat();
 }
 
 /**
@@ -429,15 +494,6 @@ async function getStatus(): Promise<Status> {
 // write their own list over the other's (a nonce would vanish and the app's
 // next request be refused as expired).
 
-/** Runs calls one after another, each after the last has finished. */
-function queue() {
-  let last: Promise<unknown> = Promise.resolve();
-  return <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = last.then(fn, fn);
-    last = run.catch(() => undefined);
-    return run;
-  };
-}
 const inTurn = queue();
 /** Links from the app, one at a time: two at once could revoke each other's session. */
 const linkInTurn = queue();
@@ -956,8 +1012,7 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
       return null;
     case "rememberDevice":
       // The popup changed the switch: keep the keys now, or drop them.
-      if (req.on) await rememberIfWanted();
-      else await remembered.clear();
+      await rememberIfWanted();
       return null;
     case "login": {
       const { kdf } = await api<{ kdf: VaultKeys["kdf"] }>("/auth/prelogin", {

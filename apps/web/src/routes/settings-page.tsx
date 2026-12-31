@@ -3,6 +3,7 @@ import {
   createBackupCodes,
   deriveMasterKeys,
   estimateStrength,
+  KEEP_OPEN_MINUTES,
   newKdfParams,
   unwrapKey,
   type VaultKeys,
@@ -168,7 +169,7 @@ function TwoFactorSection() {
   return (
     <Section
       title="Two-factor authentication"
-      hint="A code from your authenticator app at every sign-in, on top of your master password."
+      hint="Every new sign-in, on any device, asks for a code from your authenticator app as well as your master password."
     >
       {codes && <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />}
       <Row
@@ -949,13 +950,19 @@ export function SettingsPage() {
               </Row>
             </Section>
 
+            <TwoFactorSection />
+
             <Section title="Vault">
               <Row
                 label="Auto-lock"
-                hint="Lock the vault after this much inactivity. “Until the browser closes”: unlock once, in the app or the extension, and both stay open until you quit the browser."
+                hint={
+                  me.user.autoLockMinutes === KEEP_OPEN_MINUTES
+                    ? `Reloading, or restarting the browser, does not ask for your master password; locking does, and so does four weeks without use. Anyone using this browser can open your vault.${me.user.twoFactorEnabled ? "" : " Turn on two-factor above, so a new sign-in needs more than your password."}`
+                    : "Lock the vault after this much inactivity. “Stay open on this device”: the app and the extension do not ask again, even after a reload or a restart, until you lock."
+                }
               >
                 <SimpleSelect
-                  className="w-44"
+                  className="w-56"
                   value={String(me.user.autoLockMinutes)}
                   onChange={(v) => save.mutate({ autoLockMinutes: Number(v) })}
                   options={[
@@ -967,6 +974,7 @@ export function SettingsPage() {
                     { value: "60", label: "1 hour" },
                     { value: "240", label: "4 hours" },
                     { value: "43200", label: "Until the browser closes" },
+                    { value: String(KEEP_OPEN_MINUTES), label: "Stay open on this device" },
                   ]}
                 />
               </Row>

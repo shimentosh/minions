@@ -1,3 +1,4 @@
+import { KEEP_OPEN_MINUTES } from "@minions/core";
 import {
   Body,
   Controller,
@@ -43,7 +44,9 @@ const UNTIL_BROWSER_CLOSES = 43_200;
 class SettingsDto {
   @IsOptional() @IsString() @Length(1, 100) name?: string;
   /** 0 = lock as soon as the app is hidden or closed. */
-  @IsOptional() @IsIn([0, 1, 5, 15, 30, 60, 240, UNTIL_BROWSER_CLOSES]) autoLockMinutes?: number;
+  @IsOptional()
+  @IsIn([0, 1, 5, 15, 30, 60, 240, KEEP_OPEN_MINUTES, UNTIL_BROWSER_CLOSES])
+  autoLockMinutes?: number;
   @IsOptional() @IsIn([15, 30, 60]) clipboardClearSeconds?: number;
   @IsOptional() @IsBoolean() aiEnabled?: boolean;
 }

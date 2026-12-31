@@ -65,6 +65,14 @@ page file    0x01 ‖ iv ‖ AES-GCM(pageKey, bytes,  AAD = "page:<id>:file:<fid
   first save.
 * Keys live only in memory (web: module scope; extension: `chrome.storage.session`,
   which never touches disk). Nothing decrypted is persisted in browser storage.
+* **Stay open on this device** (`KEEP_OPEN_MINUTES`, opt-in) keeps the vault key and the
+  sharing private key in IndexedDB, encrypted twice: under a key from
+  `POST /vault/device-key` (an HMAC over the session id, the `minions_device` HttpOnly
+  cookie and the wrapped vault key; only for an unlocked, unrevoked session; not stored)
+  and under a non-extractable CryptoKey. Locking, signing out, revoking the session or
+  changing the vault key ends it. The unlock window is four weeks since the last use, and
+  the web cookie session is renewed while in use. Code: web `lib/keep-open.ts`, extension
+  `persist.ts`.
 * The server keeps one key of its own, `SERVER_ENCRYPTION_KEY`, for data the server
   itself must read: the account TOTP secret. That key is not used for vault data.
 
