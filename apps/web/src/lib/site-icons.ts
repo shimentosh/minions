@@ -10,8 +10,11 @@ import { onVaultClosed } from "./session";
  */
 
 const POLL_MS = 1500;
-/** A slow site shows its initial until the next visit. */
-const MAX_POLLS = 20;
+/** After half a minute, less often: a large vault's first icons take a few minutes. */
+const FAST_POLLS = 20;
+const SLOW_POLL_MS = 5000;
+/** About five minutes in all; then the initials stay until the row is next shown. */
+const MAX_POLLS = 75;
 const BATCH = 200;
 
 const icons = new Map<string, string>();
@@ -38,12 +41,15 @@ async function flush() {
     if (mine !== round) return;
     for (const [domain, url] of Object.entries(res.icons)) icons.set(domain, url);
     if (Object.keys(res.icons).length) for (const l of listeners) l();
-    if (res.pending.length && polls++ < MAX_POLLS) for (const d of res.pending) queue.add(d);
+    if (res.pending.length) {
+      const again = polls++ < MAX_POLLS;
+      for (const d of res.pending) again ? queue.add(d) : asked.delete(d);
+    }
   } catch {
     // The initials stay; a later visit asks again.
     if (mine === round) for (const d of domains) asked.delete(d);
   }
-  if (queue.size) schedule(POLL_MS);
+  if (queue.size) schedule(polls > FAST_POLLS ? SLOW_POLL_MS : POLL_MS);
 }
 
 onVaultClosed(() => {
