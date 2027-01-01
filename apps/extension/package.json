@@ -1,11 +1,11 @@
 {
   "name": "@minions/extension",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "build:prod": "MINIONS_WEB_URL=https://minion.sentosh.com node scripts/build.mjs",
+    "pack": "node scripts/pack.mjs",
     "dev": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
@@ -15,6 +15,7 @@
   "devDependencies": {
     "@types/chrome": "^0.1.4",
     "esbuild": "^0.25.0",
+    "fflate": "0.8.3",
     "typescript": "5.9.3"
   }
 }

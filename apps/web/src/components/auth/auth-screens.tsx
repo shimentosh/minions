@@ -37,6 +37,16 @@ function AuthLayout({
         <p className="text-center text-muted-foreground text-xs">
           End-to-end encrypted. Your master password never leaves this device.
         </p>
+        {!isTauri && (
+          <p className="text-center text-xs">
+            <a
+              href="/extension"
+              className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Get the Chrome extension
+            </a>
+          </p>
+        )}
       </div>
     </div>
   );

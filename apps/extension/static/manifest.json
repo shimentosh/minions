@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Minions",
   "description": "Fill and save logins, see live 2FA codes and generate passwords from your Minions vault. End-to-end encrypted.",
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2e6263m7wGzuQi5LY00MlraoxHe7yyGXobFjzaTXprWbOqwBi8/M2METOhaEos8+xuxEyHT0ONRUI587nNRWZ7JjKbVkIauyU+ez+n2cysZCGwdfP0ZFKqvRy7jFVGWjY7G55Jl73ru4jqaKC6B/fmnIVYufFgc4p/XG3sy6RsbdM3e0vrfAwoElL3wpIwNhpaNC2l9zwSWfxlIGPiluvZp5kvzhje9aZ1kf7XBy4eLlP5FcNxxonXX8jq57qG9J025ykr70PB/nfm0JtIxWbLRA5Ft3rVa1m4RDhATn2zvpJ2+2Pvmnc5Gj82RMALjGidNui8Wyr/mkQ0EH/prW0QIDAQAB",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

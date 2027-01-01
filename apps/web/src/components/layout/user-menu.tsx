@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { LogOut, Monitor, Moon, Settings, ShieldAlert, Sun } from "lucide-react";
+import { LogOut, Monitor, Moon, Puzzle, Settings, ShieldAlert, Sun } from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, isTauri } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { type Theme, useTheme } from "@/lib/theme";
@@ -97,6 +97,13 @@ export function UserMenu() {
             <Settings />
             Settings
           </MenuItem>
+          {!isTauri && (
+            // A new tab: leaving this page would lock the vault.
+            <MenuItem onClick={() => window.open("/extension", "_blank", "noopener")}>
+              <Puzzle />
+              Chrome extension
+            </MenuItem>
+          )}
           <MenuSeparator />
           <div className="flex items-center justify-between gap-2 px-2 py-1">
             <span className="text-muted-foreground text-sm">Theme</span>

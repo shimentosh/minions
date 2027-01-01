@@ -53,6 +53,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        # The address the downloadable Chrome extension (/extension) connects to.
+        PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:?set PUBLIC_WEB_URL}
     restart: unless-stopped
     depends_on:
       api:

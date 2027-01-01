@@ -180,7 +180,8 @@ MINIONS_EMAIL=you@example.com MINIONS_PASSWORD='your master password' pnpm seed:
   In production, set `RESEND_API_KEY` and `MAIL_FROM` to send through
   [Resend](https://resend.com).
 - **AI suggestions:** set `DEEPSEEK_API_KEY`. Without it, rules and your own habits are used.
-- **Chrome extension:** `MINIONS_WEB_URL=https://vault.example.com pnpm --filter @minions/extension build`,
+- **Chrome extension:** on a deployed site, download it from `/extension` (no sign-in needed);
+  every deploy packs the current one for `PUBLIC_WEB_URL`. To build it by hand: `MINIONS_WEB_URL=https://vault.example.com pnpm --filter @minions/extension build`,
   then chrome://extensions → Developer mode → Load unpacked → `apps/extension/dist`. The API is
   taken to be at `<web>/api` (as the production image serves it); set `MINIONS_API_URL` if not.
   Without `MINIONS_WEB_URL` it builds for the local dev servers.

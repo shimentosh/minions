@@ -10,6 +10,7 @@
 coverage
 apps/api/src/generated
 apps/desktop
-apps/extension
+apps/extension/dist-live
+**/*.zip
 tests
 scripts

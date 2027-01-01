@@ -35,6 +35,7 @@ import { AuthenticatorPage } from "@/routes/authenticator-page";
 import { CleanupPage } from "@/routes/cleanup-page";
 import { DashboardPage } from "@/routes/dashboard-page";
 import { DevicesPage } from "@/routes/devices-page";
+import { ExtensionPage } from "@/routes/extension-page";
 import { GeneratorPage } from "@/routes/generator-page";
 import type { NotesSearch } from "@/routes/notes-page";
 import { OperatorPage } from "@/routes/operator-page";
@@ -130,6 +131,8 @@ function Root() {
             <PublicSharePage />
           ) : pathname === "/verify-email" ? (
             <VerifyEmailPage />
+          ) : pathname === "/extension" ? (
+            <ExtensionPage />
           ) : resetting ? (
             <ResetPasswordPage
               onDone={() => {
@@ -227,6 +230,7 @@ const routes = [
     path: "/verify-email",
     component: VerifyEmailPage,
   }),
+  createRoute({ getParentRoute: () => rootRoute, path: "/extension", component: ExtensionPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/activity", component: ActivityPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/devices", component: DevicesPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/generator", component: GeneratorPage }),
